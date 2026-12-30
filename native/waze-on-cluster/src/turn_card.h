@@ -69,11 +69,15 @@ struct Maneuver {
     std::string road;       /* the road after the manoeuvre, or its description */
     std::string arrival;    /* the destination time in iDrive's format, "14:01" or "2:01 PM"; "" none */
     std::string remaining;  /* the time left to it, "12 min", "1 h 05"; only with arrival */
+    std::string remaining_dist; /* remaining trip distance, e.g. "12.6 km", "850 m"; "" none */
+    std::string lanes;      /* road ground lane arrows e.g. "L|S*|S*|R/S*" */
+    int distance_m = -1;    /* metres to the next manoeuvre (-1: unknown; not part of visual equality) */
 
     bool operator==(const Maneuver &o) const
     {
         return kind == o.kind && exit_deg == o.exit_deg && distance == o.distance && road == o.road &&
-               arrival == o.arrival && remaining == o.remaining;
+               arrival == o.arrival && remaining == o.remaining && remaining_dist == o.remaining_dist &&
+               lanes == o.lanes;
     }
     bool operator!=(const Maneuver &o) const { return !(*this == o); }
 };
@@ -89,10 +93,43 @@ bool maneuver_kind(const std::string &name, Maneuver::Kind *out);
  * size (75-150%): within the part the cluster shows in full. */
 const unsigned kTurnCardMaxW = 450;
 
+/* Palette indices for turn card & HUD arrow/text colours:
+ * 0 White, 1 Ice Blue, 2 Green, 3 Amber, 4 Yellow, 5 M Red. */
+const unsigned kCardColorCount = 6;
+
 /* The card for m as RGBA, kTurnCardH rows (compact: kTurnCardCompactH, all
  * on one line); returns its width: kTurnCardW, or above 125% narrower, so
- * that at size_pct it stays within kTurnCardMaxW. */
-unsigned render_turn_card(const Maneuver &m, std::vector<uint8_t> *rgba, bool compact = false, unsigned size_pct = 100);
+ * that at size_pct it stays within kTurnCardMaxW. alpha_pct (0-100) sets
+ * the dark plate opacity (0 = pure transparent floating text & arrow). */
+unsigned render_turn_card(const Maneuver &m, std::vector<uint8_t> *rgba, bool compact = false, unsigned size_pct = 100,
+                          unsigned alpha_pct = 82, unsigned arrow_col = 0, unsigned text_col = 0);
+
+/* Parse distance text ("300 m", "1.5 km", "1,5 km", "500 ft", "0.2 mi") to
+ * metres, or -1 if unparseable. */
+int parse_distance_metres(const std::string &text);
+/* Distance in metres for m (uses m.distance_m if >= 0, else parses m.distance). */
+int maneuver_distance_m(const Maneuver &m);
+
+/* HUD guidance overlay blocks: split into 3 independent layers (Arrow,
+ * Distance+Road, ETA+Remaining) so each scales around its own center without
+ * expanding outward, and each can be positioned independently on the 800x480 HUD. */
+const unsigned kHudCardW = 448, kHudCardH = 64;
+const unsigned kHudArrowW = 76, kHudArrowH = 76;
+const unsigned kHudRoadW = 196, kHudEtaW = 224, kHudCardGap = 6;
+const unsigned kHudLanesH = 52;
+const unsigned kHudSpeedArrowW = 240, kHudSpeedArrowH = 56;
+void render_hud_arrow(const Maneuver &m, std::vector<uint8_t> *rgba, unsigned *out_w, unsigned *out_h,
+                      bool dark_plate = false, unsigned arrow_col = 0);
+void render_hud_road(const Maneuver &m, std::vector<uint8_t> *rgba, unsigned *out_w, unsigned *out_h,
+                     bool dark_plate = false, unsigned text_col = 0);
+void render_hud_eta(const Maneuver &m, std::vector<uint8_t> *rgba, unsigned *out_w, unsigned *out_h,
+                    bool dark_plate = false, unsigned text_col = 0);
+void render_hud_lanes(const Maneuver &m, std::vector<uint8_t> *rgba, unsigned *out_w, unsigned *out_h,
+                      bool dark_plate = false, unsigned arrow_col = 0);
+void render_hud_speed_arrow(const Maneuver &m, std::vector<uint8_t> *rgba, unsigned *out_w, unsigned *out_h,
+                            bool dark_plate = false, unsigned arrow_col = 0, unsigned text_col = 0);
+void render_hud_guidance(const Maneuver &m, std::vector<uint8_t> *rgba, unsigned *out_w, unsigned *out_h,
+                         bool dark_plate = false);
 
 }  // namespace woc
 

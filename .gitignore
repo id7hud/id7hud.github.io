@@ -3,6 +3,16 @@ node_modules/
 
 # builds: native/*/build/, the app's packages, release.js output
 native/*/build/
+build_target/
+sysroot_bionic/
+outputs/
+upstream-releases/
 *.tgz
+*.zip
+*.tar.gz
+*.log
 release/out/
 release/published/
+
+# Keep GitHub Pages MGU Store catalog artifacts in docs/
+!docs/*.tgz

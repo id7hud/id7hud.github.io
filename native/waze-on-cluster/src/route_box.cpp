@@ -234,6 +234,7 @@ Maneuver event_maneuver(const RouteBoxEvent &e)
     }
     if (m.kind != Maneuver::None) {
         m.distance = route_box_distance(e.distance, e.unit);
+        m.distance_m = parse_distance_metres(m.distance);
         m.road = road_text(e.text);
     }
     return m;

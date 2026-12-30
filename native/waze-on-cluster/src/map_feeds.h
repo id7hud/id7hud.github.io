@@ -58,6 +58,10 @@ public:
     /* The cluster and the HUD on or off, each at once. */
     void set_cluster(bool on);
     void set_hud(bool on);
+    /* Only project HUD while CarPlay/AA navigation is actively guiding (or previewing). */
+    void set_hud_nav_only(bool on);
+    /* Active phone navigation state from SOME/IP guidance + CarPlay hook. */
+    void set_nav_guiding(bool guiding, int64_t now_ms);
     /* While BMW's own route guides (GuidanceLink::bmw_route) neither feed
      * exists, whatever the settings, so the cluster and the HUD show BMW's
      * map and route; after, each is back as its setting says. */
@@ -76,6 +80,49 @@ public:
     /* The HUD map kept shown over the stock HMI's pop-ups or not, kept for a
      * HUD feed made later. */
     void set_hud_keep_shown(bool keep);
+    void set_hud_filter(const HudFilter &f);
+    void set_hud_map_mode(int mode);
+    void set_hud_trigger_m(int metres);
+    void set_hud_zoom(bool on);
+    void set_hud_zoom_pct(unsigned pct);
+    void set_hud_crop_left(unsigned pct);
+    void set_hud_crop_right(unsigned pct);
+    void set_hud_ceil_y(unsigned px);
+    void set_hud_floor_y(unsigned px);
+    void set_hud_fps(unsigned fps);
+    void set_hud_card(bool on);
+    void set_hud_show_arrow(bool on);
+    void set_hud_show_road(bool on);
+    void set_hud_show_eta(bool on);
+    void set_hud_show_lanes(bool on);
+    void set_hud_lanes_anchor(unsigned anchor);
+    void set_hud_card_plate(bool dark_plate);
+    void set_hud_card_size(unsigned pct);
+    void set_hud_card_offset(int dx, int dy);
+    void set_hud_card_swap(bool swap);
+    void set_hud_arrow_size(unsigned pct);
+    void set_hud_arrow_offset(int dx, int dy);
+    void set_hud_road_size(unsigned pct);
+    void set_hud_road_offset(int dx, int dy);
+    void set_hud_eta_size(unsigned pct);
+    void set_hud_eta_offset(int dx, int dy);
+    void set_hud_arrow_col(unsigned col);
+    void set_hud_text_col(unsigned col);
+    void set_hud_speed_arrow(bool on);
+    void set_hud_speed_arrow_size(unsigned pct);
+    void set_hud_speed_arrow_offset(int dx, int dy);
+    void set_hud_preview(bool on, int64_t now_ms);
+    int hud_speed_arrow_x() const { return base_.hud_speed_arrow_x; }
+    int hud_speed_arrow_y() const { return base_.hud_speed_arrow_y; }
+    int hud_card_x() const { return base_.hud_card_x; }
+    int hud_card_y() const { return base_.hud_card_y; }
+    int hud_arrow_x() const { return base_.hud_arrow_x; }
+    int hud_arrow_y() const { return base_.hud_arrow_y; }
+    int hud_road_x() const { return base_.hud_road_x; }
+    int hud_road_y() const { return base_.hud_road_y; }
+    int hud_eta_x() const { return base_.hud_eta_x; }
+    int hud_eta_y() const { return base_.hud_eta_y; }
+    const HudFilter &hud_filter() const { return base_.hud_filter; }
     int hud_offset_x() const { return base_.hud_offset_x; }
     int hud_offset_y() const { return base_.hud_offset_y; }
     /* The cluster map layer's guide_hold. */
@@ -88,6 +135,15 @@ public:
     void set_turn_card(bool on, bool top);
     /* The card's size, 75-150 (%), around its top or bottom edge. */
     void set_turn_card_size(unsigned pct);
+    void set_turn_card_alpha(unsigned pct);
+    void set_turn_card_arrow_col(unsigned col);
+    void set_turn_card_text_col(unsigned col);
+    void set_turn_card_top_offset(int dx, int dy);
+    void set_turn_card_bot_offset(int dx, int dy);
+    int turn_card_top_x() const { return base_.turn_card_top_x; }
+    int turn_card_top_y() const { return base_.turn_card_top_y; }
+    int turn_card_bot_x() const { return base_.turn_card_bot_x; }
+    int turn_card_bot_y() const { return base_.turn_card_bot_y; }
     void set_maneuver(const Maneuver &m);
     const Maneuver &maneuver() const { return maneuver_; }
 
@@ -150,6 +206,15 @@ private:
     void feed_hud(int64_t now_ms);
     /* The card the settings and the manoeuvre make, to the cluster's feed. */
     void send_card();
+    /* Independent HUD guidance card (arrow + road + remaining dist/time + ETA). */
+    void send_hud_card();
+    /* Smart junction popup state machine with hysteresis. */
+    void update_hud_popup(int64_t now_ms);
+    /* Whether navigation-only HUD mode currently wants the HUD active. */
+    bool hud_nav_active(int64_t now_ms) const;
+    /* Extract live CarPlay AMap/Baidu junction lane-guidance bar from decoded frame. */
+    void scan_live_lane_bar(const std::vector<uint8_t> *atlas, int64_t now_ms);
+    void expire_live_lane_bar(int64_t now_ms);
     /* The card is the one for the bottom, and made again as a host coming or
      * going changes that. */
     bool compact_card() const;
@@ -171,6 +236,23 @@ private:
     unsigned card_size_pct_ = 100;
     Maneuver maneuver_;
     std::vector<uint8_t> card_;
+    std::vector<uint8_t> hud_arrow_;
+    std::vector<uint8_t> hud_road_;
+    std::vector<uint8_t> hud_eta_;
+    std::vector<uint8_t> hud_speed_arrow_;
+    std::vector<uint8_t> live_lane_px_;
+    unsigned live_lane_w_ = 0, live_lane_h_ = 0;
+    bool live_lane_active_ = false;
+    int lane_hits_ = 0;
+    int last_lane_x_ = 0, last_lane_y_ = 0, last_lane_w_ = 0, last_lane_h_ = 0;
+    int64_t lane_scan_ms_ = 0;
+    int64_t lane_hold_until_ms_ = 0;
+    bool hud_popup_active_ = false;
+    int64_t hud_popup_hold_until_ms_ = 0;
+    bool nav_guiding_ = false;
+    int64_t nav_hold_until_ms_ = 0;
+    bool hud_preview_ = false;
+    int64_t last_poll_ms_ = 0;
 };
 
 }  // namespace woc

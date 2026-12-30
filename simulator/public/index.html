@@ -1,0 +1,1349 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>基于iDrive-Apps开源版修改 · 全功能模拟器 (v0.22.32 / Studio v0.12.43)</title>
+<style>
+  :root {
+    --bg: #040810;
+    --panel: #0a1220;
+    --panel2: #0f1a2d;
+    --border: #1e314b;
+    --aqua: #66e5fa;
+    --red: #ff4d45;
+    --green: #38d996;
+    --amber: #f5b841;
+    --ink: #eef5ff;
+    --muted: #8ea7c4;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; padding: 14px;
+    background: radial-gradient(circle at 50% -20%, #10203a, var(--bg) 55%);
+    color: var(--ink);
+    font-family: "Microsoft YaHei UI", "Segoe UI", system-ui, sans-serif;
+    user-select: none;
+  }
+  .topbar {
+    display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+    gap: 10px; padding: 10px 16px; margin-bottom: 12px;
+    background: linear-gradient(90deg, #0b1628, #121e33);
+    border: 1px solid var(--border); border-radius: 12px;
+  }
+  .title { font-size: 18px; font-weight: 700; display: flex; align-items: center; gap: 10px; }
+  .badge { font-size: 12px; padding: 3px 9px; border-radius: 999px; background: #133552; color: var(--aqua); border: 1px solid #235982; }
+  .controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+  button, select, label.btn {
+    background: #122035; color: var(--ink); border: 1px solid #294466;
+    border-radius: 8px; padding: 6px 12px; font-size: 13px; cursor: pointer;
+    transition: background 0.15s, border-color 0.15s;
+  }
+  button:hover, select:hover, label.btn:hover { background: #1a2f4d; border-color: var(--aqua); }
+  button.active { background: #1a4f78; border-color: var(--aqua); color: #fff; font-weight: 600; }
+  button.red { background: #5c191b; border-color: var(--red); }
+  .grid-top {
+    display: grid; grid-template-columns: 1.45fr 1fr; gap: 12px; margin-bottom: 12px;
+  }
+  .card {
+    background: linear-gradient(180deg, var(--panel2), var(--panel));
+    border: 1px solid var(--border); border-radius: 12px; padding: 12px;
+  }
+  .card-hd {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    margin-bottom: 8px; font-size: 14px; font-weight: 600; color: var(--aqua);
+  }
+  .subbar {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 10px;
+    margin-top: 8px; padding: 8px 10px; background: #070d18;
+    border: 1px solid #16253b; border-radius: 8px; font-size: 13px; color: var(--muted);
+  }
+  canvas.disp {
+    width: 100%; height: auto; display: block; border-radius: 10px;
+    border: 1px solid #223855; background: #000;
+  }
+  .cid-wrap { position: relative; }
+  #cidCanvas { cursor: pointer; }
+  .cid-footer {
+    display: grid; grid-template-columns: 1.15fr 1fr; gap: 12px; margin-top: 10px;
+  }
+  .ccu-box {
+    display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px;
+    background: #070d18; border: 1px solid #16253b; border-radius: 10px; padding: 10px 14px;
+  }
+  .ipc-box {
+    background: #060b14; border: 1px solid #16253b; border-radius: 10px;
+    padding: 8px 10px; font-family: Consolas, monospace; font-size: 12px;
+    height: 112px; overflow-y: auto; color: #9ec5eb;
+  }
+  .ipc-row { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding: 1px 0; }
+  .ipc-row span.t { color: #5b7999; }
+  .ipc-row span.tg { color: var(--green); }
+  .rhmi-list {
+    display: none; grid-template-columns: 1fr 1fr; gap: 10px;
+    background: #070c16; border: 1px solid #243955; border-radius: 10px;
+    padding: 14px; min-height: 360px;
+  }
+  .rhmi-list.show { display: grid; }
+  .rhmi-row {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 8px 12px; background: #101b2c; border: 1px solid #20344f; border-radius: 8px;
+    margin-bottom: 6px; font-size: 13px;
+  }
+  .rhmi-col h4 { margin: 0 0 8px 0; color: var(--red); font-size: 14px; }
+  input[type=range] { accent-color: var(--aqua); vertical-align: middle; }
+  .pill-stat { font-size: 12px; padding: 2px 8px; border-radius: 6px; background: #10243a; color: #bfe4ff; }
+</style>
+</head>
+<body>
+
+<div class="topbar">
+  <div class="title">
+    <span>基于iDrive-Apps开源版修改 · 小白学摄影：370276346</span>
+    <span class="badge">waze-on-cluster 0.22.32 · Studio 0.12.43</span>
+  </div>
+  <div class="controls">
+    <select id="sceneSel" title="选择测试地图场景">
+      <option value="day_amap">场景：白天高德/CarPlay（蓝天+建筑+绿地）</option>
+      <option value="day_city">场景：白天强光市区（高反光建筑+斑马线）</option>
+      <option value="night_amap">场景：夜间深色导航地图</option>
+    </select>
+    <label class="btn" title="上传你自己的实车 CarPlay / 高德 / 百度地图截图实时测试去背景">
+      上传地图截图测试
+      <input type="file" id="imgUpload" accept="image/*" style="display:none">
+    </label>
+    <button id="btnHudView" title="切换 HUD 预览显示模式">HUD视图：实景叠加</button>
+    <button id="btnLang">语言：中文</button>
+    <button id="btnToggleUi">切换原厂 RHMI 列表</button>
+  </div>
+</div>
+
+<div class="grid-top">
+  <!-- LEFT: BMW G38 WINDSHIELD HUD (800x480 + exact hud_filter.h) -->
+  <div class="card">
+    <div class="card-hd">
+      <span>前挡风玻璃 HUD 实时光学预览（800×480 · 真实运行 hud_filter.h 全范围 Y=0 真黑去背景）</span>
+      <span id="hudPill" class="pill-stat">加载中…</span>
+    </div>
+    <canvas id="hudCanvas" class="disp" width="800" height="360"></canvas>
+    <div class="subbar">
+      <span>距离路口：<strong id="distLbl" style="color:#66e5fa">250 m</strong></span>
+      <input type="range" id="distSlider" min="0" max="1000" step="10" value="250" style="width:160px">
+      <button id="btnNavActive" class="active" title="切换手机导航中 / 空闲巡航状态（测试仅导航时投屏HUD）">导航状态：导航中</button>
+      <button id="btnAutoDrive">自动行车演示：关</button>
+      <select id="manSel">
+        <option value="right">右转 · 中山大道</option>
+        <option value="left">左转 · 长安街</option>
+        <option value="straight">直行 · 深南大道</option>
+        <option value="u_turn">掉头 · 建国路高架</option>
+      </select>
+      <span id="filterStat" style="margin-left:auto;color:#7ecdf9"></span>
+    </div>
+  </div>
+
+  <!-- RIGHT: BMW ID7 KOMBI CLUSTER (1088x480 map slot + turn card) -->
+  <div class="card">
+    <div class="card-hd">
+      <span>全液晶仪表盘 KOMBI（1088×480 中央地图槽 + 仪表转向卡片）</span>
+      <span id="clusterPill" class="pill-stat">仪表开启</span>
+    </div>
+    <canvas id="kombiCanvas" class="disp" width="640" height="360"></canvas>
+    <div class="subbar">
+      <span id="kombiInfo">显示位置：仪表+HUD · 转向卡片：顶部 · 隐藏原厂转向框：开</span>
+    </div>
+  </div>
+</div>
+
+<!-- BOTTOM: REAL 1812x638 CID STUDIO UI + VIRTUAL IDRIVE CCU + IPC LOG -->
+<div class="card">
+  <div class="card-hd">
+    <span>中控屏 CID 真实界面（1812×638 · 直接运行 apps/robertn_waze_cluster/src/studio_ui.js，支持直接点击/拖动滑块）</span>
+    <span id="cidStatus" class="pill-stat">60fps Studio GPU 模式</span>
+  </div>
+  <div class="cid-wrap">
+    <canvas id="cidCanvas" class="disp" width="1812" height="638"></canvas>
+    <div id="exitedOverlay" style="display:none;position:absolute;inset:0;background:rgba(4,9,18,0.92);border-radius:10px;align-items:center;justify-content:center;flex-direction:column;gap:14px;z-index:5">
+      <div style="font-size:22px;font-weight:700;color:#66e5fa">已通过「退出程序」按钮退出小程序（返回宝马 iDrive 主界面）</div>
+      <button class="active" style="font-size:15px;padding:10px 24px" onclick="postSim({reenterApp:true})">重新打开 HUD 导航投屏 App</button>
+    </div>
+    <div id="rhmiFallback" class="rhmi-list">
+      <div class="rhmi-col">
+        <h4>宝马原厂 RHMI 列表菜单（主页）</h4>
+        <div id="rhmiMainRows"></div>
+      </div>
+      <div class="rhmi-col">
+        <h4>HUD 去背景与指引条微调（二级页）</h4>
+        <div id="rhmiSubRows"></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="cid-footer">
+    <div class="ccu-box">
+      <strong style="color:var(--aqua);font-size:13px">虚拟 BMW iDrive 旋钮（FrontCCU）</strong>
+      <div class="controls">
+        <button onclick="sendCcu('west')">◀ 左拨</button>
+        <button onclick="sendCcu('north')">▲ 上拨</button>
+        <button onclick="sendCcu('south')">▼ 下拨</button>
+        <button onclick="sendCcu('east')">右拨 ▶</button>
+        <button onclick="sendCcu('ccw')">↺ 左旋</button>
+        <button onclick="sendCcu('press')" class="active">● 按下确认</button>
+        <button onclick="sendCcu('cw')">↻ 右旋</button>
+      </div>
+    </div>
+    <div class="ipc-box" id="ipcBox"></div>
+  </div>
+</div>
+
+<script>
+'use strict';
+
+let STATE = null;
+let hudViewMode = 'overlay'; // overlay | raw | mask_black
+let customMapImg = null;
+const cidCanvas = document.getElementById('cidCanvas');
+const cidCtx = cidCanvas.getContext('2d');
+const hudCanvas = document.getElementById('hudCanvas');
+const hudCtx = hudCanvas.getContext('2d');
+const kombiCanvas = document.getElementById('kombiCanvas');
+const kombiCtx = kombiCanvas.getContext('2d');
+
+// Offscreen map source buffer (440x210 even dims for fast exact YUV 4:2:0 hud_filter.h execution)
+const MAP_W = 440, MAP_H = 210;
+const srcCanvas = document.createElement('canvas');
+srcCanvas.width = MAP_W; srcCanvas.height = MAP_H;
+const srcCtx = srcCanvas.getContext('2d', { willReadFrequently: true });
+const outCanvas = document.createElement('canvas');
+outCanvas.width = MAP_W; outCanvas.height = MAP_H;
+const outCtx = outCanvas.getContext('2d');
+
+/* ---- Exact JS port of native/waze-on-cluster/src/hud_filter.h (v3 SSAA / 3D-road aware) ---- */
+function hudLimit(x, hi = 255) { return x < 0 ? 0 : x > hi ? hi : x; }
+function hudRamp(v, lo, hi) {
+  if (v <= lo) return 0;
+  if (v >= hi) return 255;
+  const t = (((v - lo) * 255) / (hi - lo)) | 0;
+  return ((t * t * (765 - (t << 1))) / 65025) | 0;
+}
+function hudSmoothFade(dist, span) {
+  if (span <= 0 || dist >= span) return 255;
+  if (dist <= 0) return 0;
+  const t = (dist * 255 / span) | 0;
+  return ((t * t * (765 - (t << 1))) / 65025) | 0;
+}
+
+function applyExactHudFilter(rgbaSrc, w, h, f) {
+  const n = w * h;
+  const hw = w >> 1;
+  const yuv = new Uint8Array(n + (n >> 1));
+  // RGB -> full-range BT.601 YUV 4:2:0 (matches cluster-render / atlas_scale.cpp)
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const p = (y * w + x) * 4;
+      const r = rgbaSrc[p], g = rgbaSrc[p + 1], b = rgbaSrc[p + 2];
+      yuv[y * w + x] = hudLimit(((77 * r + 150 * g + 29 * b + 128) >> 8));
+    }
+  }
+  for (let y = 0; y < h; y += 2) {
+    for (let x = 0; x < w; x += 2) {
+      let r = 0, g = 0, b = 0;
+      for (let dy = 0; dy < 2; dy++) {
+        for (let dx = 0; dx < 2; dx++) {
+          const p = ((y + dy) * w + x + dx) * 4;
+          r += rgbaSrc[p]; g += rgbaSrc[p + 1]; b += rgbaSrc[p + 2];
+        }
+      }
+      r >>= 2; g >>= 2; b >>= 2;
+      const c = n + (y >> 1) * w + (x >> 1);
+      yuv[c] = hudLimit(128 + ((-43 * r - 85 * g + 128 * b + 128) >> 8));
+      yuv[c + hw] = hudLimit(128 + ((128 * r - 107 * g - 21 * b + 128) >> 8));
+    }
+  }
+  let detectedBg = 0;
+  let filterApplied = false;
+  if (f.enabled > 0) {
+    const maskBuf = new Uint8Array(n);
+    const maskTmp = new Uint8Array(n);
+    const sigBuf = new Uint8Array(n);
+    const hist = new Int32Array(32);
+    for (let y = 0; y < h; y += 4)
+      for (let x = 0; x < w; x += 4)
+        hist[yuv[y * w + x] >> 3]++;
+    let maxBin = 0;
+    for (let i = 1; i < 32; i++) if (hist[i] > hist[maxBin]) maxBin = i;
+    const bg = 4 + 8 * maxBin;
+    detectedBg = bg;
+    const day = bg >= 155;
+    const night_cut = Math.max(bg + 20, f.cut >= 210 ? Math.max(bg + 76, f.cut - 48) : Math.max(58, f.cut - 30));
+    const day_cut = f.cut >= 210 ? hudLimit(bg + 14 + ((f.cut - 233) >> 1), 248) : Math.max(80, f.cut + 14);
+    const cut_shift = (f.cut - 233) >> 1;
+    const span = w < 320 ? Math.max(10, Math.min(22, (w / 10) | 0)) : Math.max(14, Math.min(26, (w / 22) | 0));
+    const dspan = Math.max(7, ((span * 7) / 10) | 0);
+    const sigSpan = w < 320 ? 6 : 8;
+    const sigDspan = w < 320 ? 4 : 6;
+    const roadSp1 = 5, roadSp2 = 9;
+
+    const rgbBuf = new Uint8Array(n * 3);
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        const i = y * w + x, c = n + (y >> 1) * w + (x >> 1);
+        const l = yuv[i], u = yuv[c] - 128, v = yuv[c + hw] - 128;
+        rgbBuf[i * 3] = hudLimit(l + ((359 * v) >> 8));
+        rgbBuf[i * 3 + 1] = hudLimit(l - ((88 * u + 183 * v) >> 8));
+        rgbBuf[i * 3 + 2] = hudLimit(l + ((454 * u) >> 8));
+      }
+    }
+
+    function spanPeak(x, y, sc, sp, dsp, sigFn) {
+      function pmin(x1, y1, x2, y2) {
+        const a = sc - sigFn(x1, y1), b = sc - sigFn(x2, y2);
+        return (a > 0 && b > 0) ? (a < b ? a : b) : 0;
+      }
+      const lx = Math.max(0, x - sp), rx = Math.min(w - 1, x + sp);
+      const uy = Math.max(0, y - sp), dy = Math.min(h - 1, y + sp);
+      let best = Math.max(pmin(lx, y, rx, y), pmin(x, uy, x, dy));
+      const dlx = Math.max(0, x - dsp), drx = Math.min(w - 1, x + dsp);
+      const duy = Math.max(0, y - dsp), ddy = Math.min(h - 1, y + dsp);
+      best = Math.max(best, pmin(dlx, duy, drx, ddy));
+      best = Math.max(best, pmin(dlx, ddy, drx, duy));
+      return best;
+    }
+
+    const sigB = (xx, yy) => { const p = (yy * w + xx) * 3; return rgbBuf[p + 2] - rgbBuf[p]; };
+    const sigG = (xx, yy) => { const p = (yy * w + xx) * 3; return rgbBuf[p + 1] - rgbBuf[p]; };
+    const sigW = (xx, yy) => { const p = (yy * w + xx) * 3; return rgbBuf[p] - rgbBuf[p + 2]; };
+    const sigR = (xx, yy) => { const p = (yy * w + xx) * 3; return rgbBuf[p] - Math.max(rgbBuf[p + 1], rgbBuf[p + 2]); };
+    const sigY = (xx, yy) => { const p = (yy * w + xx) * 3; return Math.min(rgbBuf[p], rgbBuf[p + 1]) - rgbBuf[p + 2]; };
+    const sigL = (xx, yy) => yuv[yy * w + xx];
+
+    let kept = 0, sigCount = 0;
+    for (let y = 0; y < h; y++) {
+      const top = hudSmoothFade(y, f.top);
+      for (let x = 0; x < w; x++) {
+        const i = y * w + x, p = i * 3;
+        const l = yuv[i];
+        const r = rgbBuf[p], g = rgbBuf[p + 1], b = rgbBuf[p + 2];
+        const hi = Math.max(r, g, b), lo = Math.min(r, g, b), sat = hi - lo;
+        let ridge = 0;
+        if (x >= 2 && y >= 2 && x < w - 2 && y < h - 2) {
+          const bi = (a, b2) => { const da = l - a, db = l - b2; return (da > 0 && db > 0) ? (da < db ? da : db) : 0; };
+          ridge = Math.max(bi(yuv[i - 2], yuv[i + 2]), bi(yuv[i - 2 * w], yuv[i + 2 * w]));
+          ridge = Math.max(ridge, bi(yuv[i - 2 * w - 2], yuv[i + 2 * w + 2]), bi(yuv[i - 2 * w + 2], yuv[i + 2 * w - 2]));
+          if (x >= 3 && y >= 3 && x < w - 3 && y < h - 3) {
+            ridge = Math.max(ridge, bi(yuv[i - 3], yuv[i + 3]), bi(yuv[i - 3 * w], yuv[i + 3 * w]));
+          }
+        }
+        let keep_white = 0;
+        if (sat < 96) {
+          const neutral = hudRamp(96 - sat, 0, 38);
+          if (!day) {
+            const detail_boost = (l >= bg + 36) ? ((ridge * f.detail / 100) | 0) : 0;
+            keep_white = (hudRamp(l + detail_boost, night_cut - 18, night_cut + 26) * neutral / 255) | 0;
+          } else {
+            let line = 0;
+            if (sat < 58 && l > day_cut - 6) {
+              const dn = hudRamp(58 - sat, 0, 26);
+              line = (hudRamp(l, day_cut - 6, Math.min(255, day_cut + 18)) * dn / 255) | 0;
+            }
+            if (l >= Math.max(96, 118 + cut_shift) && line < 255) {
+              const xl1 = Math.max(0, x - roadSp1), xr1 = Math.min(w - 1, x + roadSp1);
+              const yu1 = Math.max(0, y - roadSp1), yd1 = Math.min(h - 1, y + roadSp1);
+              const pL = yuv[y * w + xl1], pR = yuv[y * w + xr1], pU = yuv[yu1 * w + x], pD = yuv[yd1 * w + x];
+              if (pL <= 148 || pR <= 148 || pU <= 148 || pD <= 148) {
+                const xl2 = Math.max(0, x - roadSp2), xr2 = Math.min(w - 1, x + roadSp2);
+                const yu2 = Math.max(0, y - roadSp2), yd2 = Math.min(h - 1, y + roadSp2);
+                let roadC = 0, darkSurr = 255;
+                const pairs = [
+                  [pL, pR], [pU, pD],
+                  [yuv[yu1 * w + xl1], yuv[yd1 * w + xr1]], [yuv[yu1 * w + xr1], yuv[yd1 * w + xl1]],
+                  [yuv[y * w + xl2], yuv[y * w + xr2]], [yuv[yu2 * w + x], yuv[yd2 * w + x]]
+                ];
+                for (let pi = 0; pi < pairs.length; pi++) {
+                  const a = pairs[pi][0], b2 = pairs[pi][1];
+                  const da = l - a, db = l - b2;
+                  if (da > 0 && db > 0) {
+                    const c = da < db ? da : db;
+                    const mx = a > b2 ? a : b2;
+                    if (mx < darkSurr) darkSurr = mx;
+                    if (c > roadC && mx <= 148) roadC = c;
+                  }
+                }
+                if (roadC >= 14 && darkSurr <= 142) {
+                  const dConf = hudRamp(142 - darkSurr, 0, 26);
+                  const loC = Math.max(12, 16 + (cut_shift >> 1));
+                  line = Math.max(line, (hudRamp(roadC, loC, loC + 44) * dConf / 255) | 0);
+                }
+              }
+            }
+            const base_l = l - ridge;
+            if (f.detail > 0 && ridge >= 11 && l >= Math.max(165, f.cut - 60) && (l >= bg + 6 || base_l < bg - 32)) {
+              line = Math.max(line, (hudRamp(ridge, 11, 34) * f.detail / 100) | 0);
+            }
+            keep_white = (line * neutral / 255) | 0;
+          }
+        }
+        let keep_green = 0;
+        const g_diff = g - r;
+        if (f.green > 0 && g_diff > 18 && g >= 84 && sat > 44 && g - b > -18) {
+          const purity = (g_diff * 255 / Math.max(1, g)) | 0;
+          const rg_s = Math.min(hudRamp(g_diff, 18, 54), hudRamp(sat, 44, 86));
+          const pg_s = Math.min(hudRamp(purity, 74, 122), hudRamp(g, 84, 124));
+          const gb_s = hudRamp(g - b, -18, 12);
+          keep_green = ((((Math.min(rg_s, pg_s) * gb_s / 255) | 0) * f.green) / 100) | 0;
+        }
+        let keep_warm = 0;
+        const w_diff = r - b;
+        if (f.warm > 0 && w_diff > 30 && r >= 94 && sat > 48 && r - g > -26) {
+          const purity = (w_diff * 255 / Math.max(1, r)) | 0;
+          const rw_s = Math.min(hudRamp(w_diff, 30, 72), hudRamp(sat, 48, 90));
+          const pw_s = Math.min(hudRamp(purity, 82, 130), hudRamp(r, 94, 136));
+          const rg_s = hudRamp(r - g, -26, 6);
+          keep_warm = ((((Math.min(rw_s, pw_s) * rg_s / 255) | 0) * f.warm) / 100) | 0;
+        }
+        let keep_blue = 0;
+        const b_diff = b - r;
+        if (b_diff > 52 && b >= 136 && sat > 72 && b - g > -4) {
+          const purity = (b_diff * 255 / Math.max(1, b)) | 0;
+          const rb_s = Math.min(hudRamp(b_diff, 52, 98), hudRamp(sat, 72, 114));
+          const pb_s = Math.min(hudRamp(purity, 108, 152), hudRamp(b, 136, 174));
+          const bg_s = hudRamp(b - g, -4, 24);
+          keep_blue = (Math.min(rb_s, pb_s) * bg_s / 255) | 0;
+        }
+        let keep_signal = 0;
+        const r_diff = r - Math.max(g, b);
+        if (f.warm > 0 && r_diff > 24 && r >= 82 && sat >= 42) {
+          const cand = (Math.min(hudRamp(r_diff, 24, 64), hudRamp(r, 82, 132)) * f.warm / 100) | 0;
+          if (cand > 16) {
+            const cpeak = spanPeak(x, y, r_diff, sigSpan, sigDspan, sigR);
+            if (cpeak >= 16) keep_signal = Math.max(keep_signal, (cand * hudRamp(cpeak, 14, 34) / 255) | 0);
+          }
+        }
+        const y_diff = Math.min(r, g) - b;
+        if (f.warm > 0 && y_diff > 52 && r >= 145 && g >= 110 && Math.abs(r - g) <= 68) {
+          const cand = (Math.min(hudRamp(y_diff, 52, 102), hudRamp(r, 145, 192)) * f.warm / 100) | 0;
+          if (cand > 16) {
+            const cpeak = spanPeak(x, y, y_diff, sigSpan, sigDspan, sigY);
+            if (cpeak >= 22) keep_signal = Math.max(keep_signal, (cand * hudRamp(cpeak, 20, 44) / 255) | 0);
+          }
+        }
+        if (f.green > 0 && g_diff > 34 && g >= 92 && (g - b) >= -16 && sat >= 54) {
+          const cand = (Math.min(hudRamp(g_diff, 34, 76), hudRamp(g, 92, 138)) * f.green / 100) | 0;
+          if (cand > 16) {
+            const cpeak = spanPeak(x, y, g_diff, sigSpan, sigDspan, sigG);
+            if (cpeak >= 22) keep_signal = Math.max(keep_signal, (cand * hudRamp(cpeak, 20, 44) / 255) | 0);
+          }
+        }
+        if (keep_signal > 0) {
+          sigBuf[i] = hudLimit(keep_signal);
+          if (keep_signal >= 48) sigCount++;
+        }
+        if (keep_blue > 0) {
+          const peak = spanPeak(x, y, b_diff, span, dspan, sigB);
+          if (peak < 28) keep_blue = (keep_blue * hudRamp(peak, 6, 28) / 255) | 0;
+        }
+        if (keep_green > 0 && keep_signal < keep_green) {
+          const peak = spanPeak(x, y, g_diff, span, dspan, sigG);
+          if (peak < 24) keep_green = (keep_green * hudRamp(peak, 5, 24) / 255) | 0;
+        }
+        if (keep_warm > 0 && keep_signal < keep_warm) {
+          const peak = spanPeak(x, y, w_diff, span, dspan, sigW);
+          if (peak < 24) keep_warm = (keep_warm * hudRamp(peak, 5, 24) / 255) | 0;
+        }
+        if (keep_white > 0 && ridge < 10 && f.cut >= 180) {
+          const peak = spanPeak(x, y, l, span, dspan, sigL);
+          const p_lo = day ? 12 : 5, p_hi = day ? 28 : 16;
+          if (peak < p_hi) keep_white = (keep_white * hudRamp(peak + ridge, p_lo, p_hi) / 255) | 0;
+        }
+        const keep = Math.max(keep_white, keep_green, keep_warm, keep_blue, keep_signal);
+        const mask = 255 - (((255 - keep) * f.fade / 100) | 0);
+        const botF = hudSmoothFade(h - 1 - y, f.bottom);
+        const vertF = ((top * botF + 127) / 255) | 0;
+        const leftF = hudSmoothFade(x, f.left);
+        const rightF = hudSmoothFade(w - 1 - x, f.right);
+        const edgeF = ((((vertF * leftF + 127) / 255) | 0) * rightF + 127) / 255 | 0;
+        maskBuf[i] = (mask * edgeF / 255) | 0;
+        if (maskBuf[i] > 95) kept++;
+      }
+    }
+    if (kept >= Math.max(8, (n / 1500) | 0)) {
+      filterApplied = true;
+      if (sigCount > 0 && sigCount < (n / 20)) {
+        const digitLo = day ? Math.min(246, bg + 10) : Math.min(210, bg + 34);
+        const digitHi = Math.min(254, digitLo + 28);
+        for (let y = 2; y < h - 2; y++) {
+          for (let x = 2; x < w - 2; x++) {
+            const s = sigBuf[y * w + x];
+            if (s < 72) continue;
+            for (let dy = -2; dy <= 2; dy++) {
+              for (let dx = -2; dx <= 2; dx++) {
+                if (dx === 0 && dy === 0) continue;
+                const ni = (y + dy) * w + x + dx;
+                if (maskBuf[ni] >= 220) continue;
+                const nl = yuv[ni];
+                const np = ni * 3;
+                const nsat = Math.max(rgbBuf[np], rgbBuf[np + 1], rgbBuf[np + 2]) - Math.min(rgbBuf[np], rgbBuf[np + 1], rgbBuf[np + 2]);
+                if (nl >= digitLo && nsat < 72) {
+                  const boost = (hudRamp(nl, digitLo, digitHi) * s / 255) | 0;
+                  const ny = y + dy;
+                  const tf = hudSmoothFade(ny, f.top);
+                  const bf = hudSmoothFade(h - 1 - ny, f.bottom);
+                  const vf = ((tf * bf + 127) / 255) | 0;
+                  const nx = x + dx;
+                  const lf = hudSmoothFade(nx, f.left);
+                  const rf = hudSmoothFade(w - 1 - nx, f.right);
+                  const ef = ((((vf * lf + 127) / 255) | 0) * rf + 127) / 255 | 0;
+                  const bm = ((255 - (((255 - boost) * f.fade / 100) | 0)) * ef / 255) | 0;
+                  if (bm > maskBuf[ni]) maskBuf[ni] = bm;
+                }
+              }
+            }
+          }
+        }
+      }
+      maskTmp.set(maskBuf);
+      if (f.fade >= 50) {
+        for (let y = 1; y < h - 1; y++) {
+          const r0 = (y - 1) * w, r1 = y * w, r2 = (y + 1) * w;
+          for (let x = 1; x < w - 1; x++) {
+            const i = r1 + x, m = maskBuf[i];
+            if (m === 0 || sigBuf[i] >= 48) continue;
+            const a0 = maskBuf[r0 + x - 1], a1 = maskBuf[r0 + x], a2 = maskBuf[r0 + x + 1];
+            const b0 = maskBuf[r1 + x - 1],                        b2 = maskBuf[r1 + x + 1];
+            const c0 = maskBuf[r2 + x - 1], c1 = maskBuf[r2 + x], c2 = maskBuf[r2 + x + 1];
+            const cnt4 = (a1 > 44 ? 1 : 0) + (b0 > 44 ? 1 : 0) + (b2 > 44 ? 1 : 0) + (c1 > 44 ? 1 : 0);
+            const cnt8 = cnt4 + (a0 > 44 ? 1 : 0) + (a2 > 44 ? 1 : 0) + (c0 > 44 ? 1 : 0) + (c2 > 44 ? 1 : 0);
+            if (cnt8 <= 1) maskTmp[i] = 0;
+            else if (cnt8 === 2) {
+              const nbMax = Math.max(a0, a1, a2, b0, b2, c0, c1, c2);
+              if (cnt4 === 0 && nbMax < 180) maskTmp[i] = 0;
+              else if (cnt4 === 0) maskTmp[i] = (m / 3) | 0;
+              else if (cnt4 === 1 && nbMax < 175) maskTmp[i] = m >> 2;
+            }
+          }
+        }
+      }
+      const zeroFloor = f.fade >= 95 ? 8 : 0;
+      for (let y = 1; y < h - 1; y++) {
+        const r0 = (y - 1) * w, r1 = y * w, r2 = (y + 1) * w;
+        for (let x = 1; x < w - 1; x++) {
+          const i = r1 + x, m = maskTmp[i];
+          const a1 = maskTmp[r0 + x], b0 = maskTmp[r1 + x - 1], b2 = maskTmp[r1 + x + 1], c1 = maskTmp[r2 + x];
+          if (m === 0 && (a1 | b0 | b2 | c1) === 0) { maskBuf[i] = 0; continue; }
+          const sum = maskTmp[r0 + x - 1] + (a1 << 1) + maskTmp[r0 + x + 1] +
+                      (b0 << 1) + (m << 2) + (b2 << 1) +
+                      maskTmp[r2 + x - 1] + (c1 << 1) + maskTmp[r2 + x + 1];
+          const smooth = (sum + 8) >> 4;
+          let outM;
+          if (sigBuf[i] >= 44) outM = Math.max(m, smooth);
+          else if (m >= 165) outM = ((m * 4 + smooth + 2) / 5) | 0;
+          else if (m === 0) outM = smooth >= 20 ? (((smooth * 2) / 3) | 0) : 0;
+          else outM = (m + smooth * 3 + 2) >> 2;
+          if (outM < zeroFloor) outM = 0;
+          maskBuf[i] = outM;
+        }
+      }
+      for (let y = 0; y < h; y += 2) {
+        for (let x = 0; x < w; x += 2) {
+          const i = y * w + x, c = n + (y >> 1) * w + (x >> 1);
+          const idxs = [i, i + 1, i + w, i + w + 1];
+          let aMax = 0, aSum = 0, sigMax = 0;
+          for (let t = 0; t < 4; t++) {
+            const k = idxs[t], a = maskBuf[k], sg = sigBuf[k];
+            if (a > aMax) aMax = a;
+            if (sg > sigMax) sigMax = sg;
+            aSum += a;
+            let level = hudLimit((yuv[k] * f.gain / 100) | 0);
+            if (sg >= 48) {
+              const lift = (sg * 38) >> 8;
+              if (level < 228) level = Math.min(228, level + lift);
+            }
+            yuv[k] = ((level * a + 127) / 255) | 0;
+          }
+          if (aMax < 18 && f.fade >= 95) {
+            yuv[c] = 128; yuv[c + hw] = 128;
+          } else if (sigMax >= 48) {
+            const cAlpha = (aMax * 3 + (aSum >> 2)) >> 2;
+            const satBoost = 100 + ((sigMax * 28 / 255) | 0);
+            const du = ((((yuv[c] - 128) * cAlpha / 255) | 0) * satBoost / 100) | 0;
+            const dv = ((((yuv[c + hw] - 128) * cAlpha / 255) | 0) * satBoost / 100) | 0;
+            yuv[c] = hudLimit(128 + du);
+            yuv[c + hw] = hudLimit(128 + dv);
+          } else {
+            const cAlpha = ((aSum + aMax * 2) / 6) | 0;
+            yuv[c] = 128 + (((yuv[c] - 128) * cAlpha / 255) | 0);
+            yuv[c + hw] = 128 + (((yuv[c + hw] - 128) * cAlpha / 255) | 0);
+          }
+        }
+      }
+    }
+  }
+  // Convert filtered YUV 4:2:0 back to RGBA for display
+  const out = new ImageData(w, h);
+  const dst = out.data;
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const i = y * w + x, c = n + (y >> 1) * w + (x >> 1);
+      const l = yuv[i], u = yuv[c] - 128, v = yuv[c + (w >> 1)] - 128;
+      const p = i * 4;
+      dst[p] = hudLimit(l + ((359 * v) >> 8));
+      dst[p + 1] = hudLimit(l - ((88 * u + 183 * v) >> 8));
+      dst[p + 2] = hudLimit(l + ((454 * u) >> 8));
+      dst[p + 3] = 255;
+    }
+  }
+  return { img: out, bg: detectedBg, applied: filterApplied };
+}
+
+/* ---- Draw realistic CarPlay / AMap source map frame ---- */
+function renderSourceMap(scene, colours, zoomCrop, zoomPct) {
+  const ctx = srcCtx, W = MAP_W, H = MAP_H;
+  const zScale = Math.max(1.1, Math.min(2.2, (zoomPct || 150) / 100));
+  ctx.save();
+  if (customMapImg) {
+    if (zoomCrop) {
+      const cw = customMapImg.width / zScale;
+      const ch = customMapImg.height / zScale;
+      const cx = (customMapImg.width - cw) / 2;
+      const cy = (customMapImg.height - ch) * 0.35;
+      ctx.drawImage(customMapImg, cx, cy, cw, ch, 0, 0, W, H);
+    } else {
+      ctx.drawImage(customMapImg, 0, 0, W, H);
+    }
+    ctx.restore();
+    return;
+  }
+  const isNight = scene === 'night_amap' || colours === 'night';
+  const isBrightCity = scene === 'day_city' && colours !== 'night';
+  if (zoomCrop) {
+    ctx.translate(W * 0.5, H * 0.35);
+    ctx.scale(zScale, zScale);
+    ctx.translate(-W * 0.5, -H * 0.35);
+  }
+  // Ground + sky band
+  if (isNight) {
+    ctx.fillStyle = '#1d2430'; ctx.fillRect(0, 0, W, H);
+    const sky = ctx.createLinearGradient(0, 0, 0, 48);
+    sky.addColorStop(0, '#0f1826'); sky.addColorStop(1, '#1d2430');
+    ctx.fillStyle = sky; ctx.fillRect(0, 0, W, 48);
+  } else {
+    ctx.fillStyle = isBrightCity ? '#e9e6de' : '#e4e1d7'; ctx.fillRect(0, 0, W, H);
+    const sky = ctx.createLinearGradient(0, 0, 0, 46);
+    sky.addColorStop(0, '#8cc4f0'); sky.addColorStop(1, '#d3e7f7');
+    ctx.fillStyle = sky; ctx.fillRect(0, 0, W, 46);
+  }
+  // Parks (wide green blobs -> should be removed by ribbon filter!)
+  ctx.fillStyle = isNight ? '#1b3129' : '#bfe0b4';
+  ctx.fillRect(10, 56, 128, 72);
+  ctx.fillRect(306, 108, 124, 88);
+  // Water / river blob
+  ctx.fillStyle = isNight ? '#1a2c44' : '#a8d1f2';
+  ctx.fillRect(310, 46, 125, 50);
+  // 3D buildings (should be rejected!)
+  ctx.fillStyle = isNight ? '#2a3342' : (isBrightCity ? '#f4f2ec' : '#d6d2c7');
+  ctx.fillRect(30, 134, 72, 54);
+  ctx.fillRect(116, 62, 52, 40);
+  ctx.fillRect(280, 62, 56, 46);
+  ctx.strokeStyle = isNight ? '#354052' : '#c0bbb0';
+  ctx.strokeRect(30, 134, 72, 54);
+  // Road deck
+  ctx.fillStyle = isNight ? '#2f3848' : '#cfcbc2';
+  ctx.beginPath();
+  ctx.moveTo(W * 0.34, H); ctx.lineTo(W * 0.45, 36);
+  ctx.lineTo(W * 0.55, 36); ctx.lineTo(W * 0.66, H);
+  ctx.closePath(); ctx.fill();
+  // Cross road at junction
+  ctx.fillRect(0, 82, W, 32);
+  // Crisp white lane markings & zebra crossing
+  ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 2.4;
+  ctx.setLineDash([10, 8]);
+  ctx.beginPath(); ctx.moveTo(W * 0.45, H); ctx.lineTo(W * 0.48, 42); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(W * 0.55, H); ctx.lineTo(W * 0.52, 42); ctx.stroke();
+  ctx.setLineDash([]);
+  // Zebra stripes
+  ctx.fillStyle = '#ffffff';
+  for (let i = 0; i < 6; i++) ctx.fillRect(184 + i * 13, 114, 7, 16);
+  // Vivid green route ribbon + red/orange traffic bar
+  ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+  ctx.strokeStyle = '#18d464'; ctx.lineWidth = 10;
+  ctx.beginPath();
+  ctx.moveTo(W * 0.50, H - 8);
+  ctx.lineTo(W * 0.50, 132);
+  ctx.stroke();
+  ctx.strokeStyle = '#ff6a1a'; ctx.lineWidth = 10;
+  ctx.beginPath();
+  ctx.moveTo(W * 0.50, 132);
+  ctx.lineTo(W * 0.50, 98);
+  ctx.lineTo(W * 0.78, 98);
+  ctx.stroke();
+  // Blue CarPlay guidance arrow / ego marker
+  ctx.fillStyle = '#1b8cff';
+  ctx.beginPath();
+  ctx.moveTo(W * 0.50, H - 30);
+  ctx.lineTo(W * 0.50 - 11, H - 10);
+  ctx.lineTo(W * 0.50, H - 15);
+  ctx.lineTo(W * 0.50 + 11, H - 10);
+  ctx.closePath(); ctx.fill();
+  // Traffic light icons (AMap-style dark capsule + white rim + red/green/yellow lamps & countdown)
+  ctx.fillStyle = '#202630'; ctx.fillRect(W * 0.50 + 18, 76, 26, 16);
+  ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 1.5; ctx.strokeRect(W * 0.50 + 18.5, 76.5, 25, 15);
+  ctx.fillStyle = '#ff2828';
+  ctx.beginPath(); ctx.arc(W * 0.50 + 25, 84, 4.5, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = '#ffffff'; ctx.font = 'bold 10px sans-serif';
+  ctx.fillText('18', W * 0.50 + 31, 88);
+  // Green & yellow signal badges further ahead
+  ctx.fillStyle = '#202630'; ctx.fillRect(W * 0.50 - 34, 76, 14, 16);
+  ctx.fillStyle = '#22e698';
+  ctx.beginPath(); ctx.arc(W * 0.50 - 27, 84, 4.5, 0, Math.PI * 2); ctx.fill();
+  ctx.restore();
+}
+
+function drawManeuverArrow(ctx, kind, cx, cy, sz, col) {
+  ctx.save();
+  ctx.strokeStyle = col; ctx.fillStyle = col;
+  ctx.lineWidth = sz * 0.14; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+  ctx.beginPath();
+  if (kind === 'left') {
+    ctx.moveTo(cx + sz * 0.12, cy + sz * 0.34);
+    ctx.lineTo(cx + sz * 0.12, cy - sz * 0.08);
+    ctx.lineTo(cx - sz * 0.24, cy - sz * 0.08);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(cx - sz * 0.34, cy - sz * 0.08);
+    ctx.lineTo(cx - sz * 0.14, cy - sz * 0.26);
+    ctx.lineTo(cx - sz * 0.14, cy + sz * 0.10);
+    ctx.closePath(); ctx.fill();
+  } else if (kind === 'straight') {
+    ctx.moveTo(cx, cy + sz * 0.34); ctx.lineTo(cx, cy - sz * 0.22); ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(cx, cy - sz * 0.36);
+    ctx.lineTo(cx - sz * 0.20, cy - sz * 0.12);
+    ctx.lineTo(cx + sz * 0.20, cy - sz * 0.12);
+    ctx.closePath(); ctx.fill();
+  } else if (kind === 'u_turn') {
+    ctx.moveTo(cx + sz * 0.18, cy + sz * 0.34);
+    ctx.lineTo(cx + sz * 0.18, cy - sz * 0.14);
+    ctx.arc(cx, cy - sz * 0.14, sz * 0.18, 0, Math.PI, true);
+    ctx.lineTo(cx - sz * 0.18, cy + sz * 0.14);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(cx - sz * 0.18, cy + sz * 0.30);
+    ctx.lineTo(cx - sz * 0.34, cy + sz * 0.08);
+    ctx.lineTo(cx - sz * 0.02, cy + sz * 0.08);
+    ctx.closePath(); ctx.fill();
+  } else {
+    ctx.moveTo(cx - sz * 0.12, cy + sz * 0.34);
+    ctx.lineTo(cx - sz * 0.12, cy - sz * 0.08);
+    ctx.lineTo(cx + sz * 0.24, cy - sz * 0.08);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(cx + sz * 0.34, cy - sz * 0.08);
+    ctx.lineTo(cx + sz * 0.14, cy - sz * 0.26);
+    ctx.lineTo(cx + sz * 0.14, cy + sz * 0.10);
+    ctx.closePath(); ctx.fill();
+  }
+  ctx.restore();
+}
+
+const CARD_PALETTE = [
+  { hex: '#ffffff', sub: '#d4e0f0', accent: '#96deff' },
+  { hex: '#5ce1ff', sub: '#b8f1ff', accent: '#b8f1ff' },
+  { hex: '#38f28c', sub: '#a8f7cb', accent: '#a8f7cb' },
+  { hex: '#ffb32c', sub: '#ffd98a', accent: '#ffd98a' },
+  { hex: '#ffe84a', sub: '#fff39e', accent: '#fff39e' },
+  { hex: '#ff5a52', sub: '#ffa8a3', accent: '#ffa8a3' },
+];
+
+/* ---- Render BMW G38 Windshield HUD ---- */
+function renderHud() {
+  if (!STATE) return;
+  const b = STATE.backend, s = STATE.sim;
+  const ctx = hudCtx, W = hudCanvas.width, H = hudCanvas.height;
+  const isNight = s.scene === 'night_amap';
+
+  // 1. Windshield real-world backdrop
+  ctx.globalCompositeOperation = 'source-over';
+  if (hudViewMode === 'mask_black') {
+    ctx.fillStyle = '#000000'; ctx.fillRect(0, 0, W, H);
+  } else {
+    const sky = ctx.createLinearGradient(0, 0, 0, H * 0.56);
+    if (isNight) {
+      sky.addColorStop(0, '#050811'); sky.addColorStop(1, '#111a2b');
+    } else {
+      sky.addColorStop(0, '#2c588c'); sky.addColorStop(1, '#7ea8cf');
+    }
+    ctx.fillStyle = sky; ctx.fillRect(0, 0, W, H * 0.56);
+    const road = ctx.createLinearGradient(0, H * 0.56, 0, H);
+    road.addColorStop(0, isNight ? '#151b26' : '#3a424d');
+    road.addColorStop(1, isNight ? '#0a0d14' : '#1d2229');
+    ctx.fillStyle = road; ctx.fillRect(0, H * 0.56, W, H * 0.44);
+    // Perspective lane markings on real road
+    ctx.strokeStyle = isNight ? 'rgba(255,255,255,0.22)' : 'rgba(255,255,255,0.35)';
+    ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.moveTo(W * 0.12, H); ctx.lineTo(W * 0.44, H * 0.56); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(W * 0.88, H); ctx.lineTo(W * 0.56, H * 0.56); ctx.stroke();
+    ctx.setLineDash([14, 16]);
+    ctx.beginPath(); ctx.moveTo(W * 0.5, H); ctx.lineTo(W * 0.5, H * 0.56); ctx.stroke();
+    ctx.setLineDash([]);
+    // Hood edge at bottom
+    ctx.fillStyle = '#070a0f';
+    ctx.beginPath();
+    ctx.moveTo(0, H); ctx.quadraticCurveTo(W * 0.5, H - 24, W, H);
+    ctx.closePath(); ctx.fill();
+  }
+
+  // Stock BMW HUD 5AU assisted-driving + limit + speed area (left side of HUD)
+  ctx.save();
+  // Speed limit circle (30) + SET badge
+  ctx.fillStyle = '#38f28c'; ctx.font = '700 12px "Segoe UI", sans-serif';
+  ctx.fillText('SET', 16, H - 30);
+  ctx.strokeStyle = '#ff4d45'; ctx.lineWidth = 3.5; ctx.fillStyle = 'rgba(255,255,255,0.92)';
+  ctx.beginPath(); ctx.arc(62, H - 34, 17, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+  ctx.fillStyle = '#111'; ctx.font = '800 15px "Segoe UI", sans-serif'; ctx.textAlign = 'center';
+  ctx.fillText('30', 62, H - 29);
+  // 5AU green lane keep + steering wheel + lead car + cruise 60 above speed
+  ctx.strokeStyle = 'rgba(72,240,120,0.85)'; ctx.lineWidth = 2.6;
+  ctx.beginPath(); ctx.moveTo(114, H - 96); ctx.lineTo(100, H - 72); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(156, H - 96); ctx.lineTo(170, H - 72); ctx.stroke();
+  ctx.beginPath(); ctx.arc(135, H - 80, 12, 0, Math.PI * 2); ctx.stroke();
+  ctx.fillStyle = 'rgba(220,232,225,0.82)';
+  ctx.fillRect(123, H - 122, 24, 14);
+  ctx.fillStyle = '#5ee86e'; ctx.font = '700 16px "Segoe UI", sans-serif'; ctx.textAlign = 'left';
+  ctx.fillText('60', 158, H - 106);
+  // Digital speed (57 km/h)
+  ctx.fillStyle = 'rgba(255,112,92,0.95)';
+  ctx.font = '700 36px "Segoe UI", sans-serif';
+  ctx.fillText(String(s.speedKmh), 104, H - 22);
+  ctx.font = '600 13px "Segoe UI", sans-serif';
+  ctx.fillStyle = 'rgba(255,160,145,0.85)';
+  ctx.fillText('km/h', 150, H - 24);
+  ctx.restore();
+
+  if (!b.hud) {
+    document.getElementById('hudPill').textContent = 'HUD 地图已关闭';
+    return;
+  }
+  if (b.hud_nav_only === 1 && !s.navActive && b.hud_preview !== 1) {
+    document.getElementById('hudPill').textContent = '仪表+导航HUD · 等待导航开始（当前仅投仪表）';
+    document.getElementById('filterStat').textContent = '空闲巡航（仪表正常显示，已释放原厂 HUD）';
+    return;
+  }
+
+  // 2. Render source map & apply left/right crop (unstretched) + exact hud_filter.h
+  renderSourceMap(s.scene, STATE.patch.carplay_view.colours, b.hud_zoom === 1, b.hud_zoom_pct || 150);
+  const cropL = Math.max(0, Math.min(45, b.hud_crop_left != null ? b.hud_crop_left : 24));
+  let cropR = Math.max(0, Math.min(45, b.hud_crop_right != null ? b.hud_crop_right : 0));
+  if (cropL + cropR > 65) cropR = 65 - cropL;
+  const cutL = ((MAP_W * cropL / 100) | 0) & ~1;
+  const cutR = ((MAP_W * cropR / 100) | 0) & ~1;
+  const effW = (MAP_W - cutL - cutR) & ~3;
+  const srcImg = srcCtx.getImageData(cutL, 0, effW, MAP_H);
+  const f = {
+    enabled: b.hud_bg_mode,
+    fade: b.hud_bg_fade,
+    cut: b.hud_bg_cut,
+    detail: b.hud_bg_detail,
+    green: b.hud_bg_green,
+    warm: b.hud_bg_warm,
+    gain: b.hud_bg_gain,
+    top: b.hud_bg_top != null ? b.hud_bg_top : 28,
+    bottom: b.hud_bg_bottom != null ? b.hud_bg_bottom : 20,
+    left: b.hud_bg_left != null ? b.hud_bg_left : 24,
+    right: b.hud_bg_right != null ? b.hud_bg_right : 16,
+  };
+  const res = hudViewMode === 'raw' ? { img: srcImg, bg: 0, applied: false } : applyExactHudFilter(srcImg.data, effW, MAP_H, f);
+  outCanvas.width = effW; outCanvas.height = MAP_H;
+  outCtx.putImageData(res.img, 0, 0);
+
+  document.getElementById('filterStat').textContent = b.hud_bg_mode === 0
+    ? '去背景：关闭'
+    : `BG=${res.bg}(${res.bg >= 155 ? '白天' : '夜间'}) · 裁切 左${cropL}%/右${cropR}% · 羽化 上${f.top}/下${f.bottom}/左${f.left}/右${f.right}px`;
+
+  // 3. Draw HUD map within [mapTopY, mapFloorY] (top & bottom reserves restrict map only)
+  const ceilPx = Math.max(0, Math.min(240, b.hud_ceil_y != null ? b.hud_ceil_y : 80));
+  const floorPx = Math.max(0, Math.min(200, b.hud_floor_y != null ? b.hud_floor_y : 90));
+  let mapTopY = Math.round(H * ceilPx / 480);
+  const mapFloorY = H - Math.round(H * floorPx / 480);
+  const minBand = Math.round(H * 120 / 480);
+  if (mapTopY + minBand > mapFloorY) mapTopY = Math.max(0, mapFloorY - minBand);
+  if (ceilPx > 0 || floorPx > 0) {
+    ctx.save();
+    ctx.strokeStyle = 'rgba(102,229,250,0.28)';
+    ctx.lineWidth = 1;
+    ctx.setLineDash([6, 6]);
+    if (ceilPx > 0) { ctx.beginPath(); ctx.moveTo(16, mapTopY); ctx.lineTo(W - 16, mapTopY); ctx.stroke(); }
+    if (floorPx > 0) { ctx.beginPath(); ctx.moveTo(16, mapFloorY); ctx.lineTo(W - 16, mapFloorY); ctx.stroke(); }
+    ctx.setLineDash([]);
+    ctx.restore();
+  }
+  const showMap = b.hud_map_mode === 0 || b.hud_popup_active === 1;
+  if (showMap) {
+    const bandH = Math.max(24, mapFloorY - mapTopY);
+    const wpct = b.hud_width_pct > 0 ? b.hud_width_pct : 57;
+    let fullDw = Math.round(W * Math.min(85, Math.max(30, wpct)) / 100);
+    let dh = Math.round(fullDw * (MAP_H / MAP_W));
+    if (dh > bandH) {
+      dh = bandH;
+      fullDw = Math.round(dh * (MAP_W / MAP_H));
+    }
+    const dw = Math.round(fullDw * (effW / MAP_W));
+    const dxL = Math.round(fullDw * (cutL / MAP_W));
+    const fullDx = Math.round((W - fullDw) / 2 + b.hud_x * 0.55);
+    const dx = Math.max(0, Math.min(W - dw, fullDx + dxL));
+    const baseDy = Math.max(mapTopY, Math.min(mapFloorY - dh, Math.round((H - dh) / 2)));
+    const dy = Math.max(mapTopY, Math.min(mapFloorY - dh, Math.round(baseDy + b.hud_y * 0.45)));
+    ctx.save();
+    ctx.globalCompositeOperation = (hudViewMode === 'overlay' && b.hud_bg_mode > 0) ? 'lighter' : 'source-over';
+    ctx.drawImage(outCanvas, dx, dy, dw, dh);
+    ctx.restore();
+  }
+
+  // 4. Independent HUD Guidance Bar: Arrow, Road, ETA + Vector Lane Row under Arrow+Road
+  // Scaling any block expands around its own center and never pushes neighbors outward.
+  if (b.hud_card === 1) {
+    const swap = b.hud_card_swap === 1;
+    const showA = b.hud_show_arrow !== 0;
+    const showR = b.hud_show_road !== 0;
+    const showE = b.hud_show_eta !== 0;
+    const showL = b.hud_show_lanes !== 0;
+    const aCol = (CARD_PALETTE[b.hud_arrow_col || 0] || CARD_PALETTE[0]).hex;
+    const tCol = CARD_PALETTE[b.hud_text_col || 0] || CARD_PALETTE[0];
+    const barCx = W / 2 + (b.hud_card_x || 0) * (W / 800);
+    const barCy = 58 + (b.hud_card_y || 0) * (H / 480);
+    const scA = (b.hud_arrow_size || 115) / 100;
+    const scR = (b.hud_road_size || 100) / 100;
+    const scE = (b.hud_eta_size || 100) / 100;
+
+    const acx0 = Math.round(barCx + (swap ? -20 : -182) + (b.hud_arrow_x || 0) * (W / 800));
+    const acy0 = Math.round(barCy + (b.hud_arrow_y || 0) * (H / 480));
+    const rcx0 = Math.round(barCx + (swap ? 122 : -40) + (b.hud_road_x || 0) * (W / 800));
+    const rcy0 = Math.round(barCy + (b.hud_road_y || 0) * (H / 480));
+
+    ctx.save();
+    if (showA) {
+      const aw = Math.round(76 * scA), ah = Math.round(76 * scA);
+      const acx = Math.max(aw / 2, Math.min(W - aw / 2, acx0));
+      const acy = Math.max(ah / 2, Math.min(H - ah / 2, acy0));
+      if (b.hud_card_plate === 1) {
+        ctx.fillStyle = 'rgba(14, 18, 26, 0.84)'; ctx.strokeStyle = 'rgba(70, 102, 140, 0.7)'; ctx.lineWidth = 1;
+        ctx.beginPath(); ctx.roundRect(acx - aw / 2, acy - ah / 2, aw, ah, 12 * scA); ctx.fill(); ctx.stroke();
+      }
+      drawManeuverArrow(ctx, s.maneuver, acx, acy, 64 * scA, aCol);
+    }
+    if (showR) {
+      const rw = Math.round(196 * scR), rh = Math.round(64 * scR);
+      const rcx = Math.max(rw / 2, Math.min(W - rw / 2, rcx0));
+      const rcy = Math.max(rh / 2, Math.min(H - rh / 2, rcy0));
+      if (b.hud_card_plate === 1) {
+        ctx.fillStyle = 'rgba(14, 18, 26, 0.84)'; ctx.strokeStyle = 'rgba(70, 102, 140, 0.7)'; ctx.lineWidth = 1;
+        ctx.beginPath(); ctx.roundRect(rcx - rw / 2, rcy - rh / 2, rw, rh, 12 * scR); ctx.fill(); ctx.stroke();
+      }
+      ctx.textAlign = 'left';
+      const numStr = s.distanceM >= 1000 ? (s.distanceM / 1000).toFixed(1) : String(s.distanceM);
+      const unitStr = s.distanceM >= 1000 ? 'km' : 'm';
+      const rx0 = rcx - rw / 2 + 10 * scR;
+      ctx.fillStyle = tCol.hex;
+      ctx.font = `700 ${Math.round(25 * scR)}px "Microsoft YaHei UI", sans-serif`;
+      ctx.fillText(numStr, rx0, rcy - 4 * scR);
+      const numW = ctx.measureText(numStr).width;
+      ctx.fillStyle = b.hud_text_col ? tCol.accent : '#5ce1ff';
+      ctx.font = `600 ${Math.round(18 * scR)}px "Microsoft YaHei UI", sans-serif`;
+      ctx.fillText(unitStr, rx0 + numW + 5 * scR, rcy - 4 * scR);
+      ctx.fillStyle = tCol.sub;
+      ctx.font = `500 ${Math.round(16 * scR)}px "Microsoft YaHei UI", sans-serif`;
+      ctx.fillText(s.road, rx0, rcy + 20 * scR);
+    }
+    if (showL && s.lanes) {
+      const toks = String(s.lanes).split('|').filter(Boolean).slice(0, 7);
+      if (toks.length) {
+        // Vector lane row: anchor 1 = top-left under main guidance arrow; anchor 0 = bottom-right below HUD map (clear of left speed)
+        const scL = Math.max(0.6, Math.min(1.6, (b.hud_speed_arrow_size || 100) / 100));
+        const slotW = Math.min(38, 240 / toks.length) * scL;
+        const lh = 52 * scL;
+        const totalW = slotW * toks.length;
+        const topLeftMode = b.hud_lanes_anchor === 1;
+        const baseCx = topLeftMode
+          ? (acx0 - 38 * scA + totalW / 2 + 4)
+          : (W / 2 + 96 * (W / 800));
+        const baseCy = topLeftMode
+          ? (Math.max(acy0 + 38 * scA, rcy0 + 32 * scR) + lh / 2 + 4)
+          : (floorPx > 0 ? Math.round((mapFloorY + H) / 2) : (H - 36));
+        const lcx = Math.max(totalW / 2 + 8, Math.min(W - totalW / 2 - 8, Math.round(baseCx + (b.hud_speed_arrow_x || 0) * (W / 800))));
+        const lcy = Math.max(lh / 2 + 6, Math.min(H - lh / 2 - 2, Math.round(baseCy + (b.hud_speed_arrow_y || 0) * (H / 480))));
+        const lx0 = lcx - totalW / 2;
+        const ly0 = lcy - lh / 2;
+        // Dashed vertical dividers
+        ctx.strokeStyle = 'rgba(178, 198, 214, 0.48)';
+        ctx.lineWidth = Math.max(1, 1.5 * scL);
+        ctx.setLineDash([6 * scL, 5 * scL]);
+        for (let i = 0; i <= toks.length; i++) {
+          const dx = lx0 + i * slotW;
+          ctx.beginPath(); ctx.moveTo(dx, ly0 + 6 * scL); ctx.lineTo(dx, ly0 + 38 * scL); ctx.stroke();
+        }
+        ctx.setLineDash([]);
+        // Draw each lane arrow + cyan underline bar under recommended lanes
+        toks.forEach((tok, idx) => {
+          const act = tok.includes('*');
+          const hasS = tok.includes('S'), hasL = tok.includes('L'), hasR = tok.includes('R'), hasU = tok.includes('U');
+          const cx = lx0 + (idx + 0.5) * slotW;
+          const cy = ly0 + 22 * scL;
+          const col = act ? aCol : 'rgba(118, 192, 220, 0.80)';
+          ctx.strokeStyle = col; ctx.fillStyle = col;
+          ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+          ctx.lineWidth = (act ? 3.8 : 3.0) * scL;
+          const head = (tx, ty, ax, ay, bx, by) => {
+            ctx.beginPath(); ctx.moveTo(tx, ty); ctx.lineTo(ax, ay); ctx.lineTo(bx, by); ctx.closePath(); ctx.fill();
+          };
+          if (hasL && hasU && !hasS && !hasR) {
+            ctx.beginPath();
+            ctx.moveTo(cx + 5 * scL, cy + 14 * scL);
+            ctx.lineTo(cx + 5 * scL, cy - 9 * scL);
+            ctx.arcTo(cx + 5 * scL, cy - 12 * scL, cx - 5 * scL, cy - 12 * scL, 4 * scL);
+            ctx.lineTo(cx - 5 * scL, cy + 3 * scL);
+            ctx.stroke();
+            head(cx - 5 * scL, cy + 10 * scL, cx - 10 * scL, cy + 2 * scL, cx, cy + 2 * scL);
+            ctx.beginPath(); ctx.moveTo(cx + 5 * scL, cy - 10 * scL); ctx.lineTo(cx - 7 * scL, cy - 10 * scL); ctx.stroke();
+            head(cx - 13 * scL, cy - 10 * scL, cx - 6 * scL, cy - 15 * scL, cx - 6 * scL, cy - 5 * scL);
+          } else if (hasS) {
+            const sx = (hasL && !hasR) ? cx + 3 * scL : (hasR && !hasL) ? cx - 3 * scL : cx;
+            ctx.beginPath(); ctx.moveTo(sx, cy + 14 * scL); ctx.lineTo(sx, cy - 7 * scL); ctx.stroke();
+            head(sx, cy - 15 * scL, sx - 6 * scL, cy - 5 * scL, sx + 6 * scL, cy - 5 * scL);
+            if (hasL) {
+              ctx.beginPath(); ctx.moveTo(sx, cy + 2 * scL); ctx.lineTo(cx - 7 * scL, cy - 2 * scL); ctx.stroke();
+              head(cx - 12 * scL, cy - 2 * scL, cx - 5 * scL, cy - 7 * scL, cx - 5 * scL, cy + 3 * scL);
+            }
+            if (hasR) {
+              ctx.beginPath(); ctx.moveTo(sx, cy + 2 * scL); ctx.lineTo(cx + 7 * scL, cy - 2 * scL); ctx.stroke();
+              head(cx + 12 * scL, cy - 2 * scL, cx + 5 * scL, cy - 7 * scL, cx + 5 * scL, cy + 3 * scL);
+            }
+          } else if (hasU) {
+            ctx.beginPath();
+            ctx.moveTo(cx + 5 * scL, cy + 14 * scL);
+            ctx.lineTo(cx + 5 * scL, cy - 10 * scL);
+            ctx.arcTo(cx + 5 * scL, cy - 12 * scL, cx - 5 * scL, cy - 12 * scL, 4 * scL);
+            ctx.lineTo(cx - 5 * scL, cy + 3 * scL);
+            ctx.stroke();
+            head(cx - 5 * scL, cy + 10 * scL, cx - 10 * scL, cy + 2 * scL, cx, cy + 2 * scL);
+          } else if (hasL) {
+            ctx.beginPath(); ctx.moveTo(cx + 4 * scL, cy + 14 * scL); ctx.lineTo(cx + 4 * scL, cy - 6 * scL); ctx.lineTo(cx - 5 * scL, cy - 6 * scL); ctx.stroke();
+            head(cx - 12 * scL, cy - 6 * scL, cx - 4 * scL, cy - 12 * scL, cx - 4 * scL, cy);
+          } else if (hasR) {
+            ctx.beginPath(); ctx.moveTo(cx - 4 * scL, cy + 14 * scL); ctx.lineTo(cx - 4 * scL, cy - 6 * scL); ctx.lineTo(cx + 5 * scL, cy - 6 * scL); ctx.stroke();
+            head(cx + 12 * scL, cy - 6 * scL, cx + 4 * scL, cy - 12 * scL, cx + 4 * scL, cy);
+          }
+          if (act) {
+            ctx.strokeStyle = '#4ee0f8'; ctx.lineWidth = 3.6 * scL;
+            ctx.beginPath(); ctx.moveTo(cx - slotW * 0.34, ly0 + 45 * scL); ctx.lineTo(cx + slotW * 0.34, ly0 + 45 * scL); ctx.stroke();
+          }
+        });
+      }
+    }
+    if (showE) {
+      const ew = Math.round(224 * scE), eh = Math.round(64 * scE);
+      const ecx = Math.max(ew / 2, Math.min(W - ew / 2, Math.round(barCx + (swap ? -142 : 142) + (b.hud_eta_x || 0) * (W / 800))));
+      const ecy = Math.max(eh / 2, Math.min(H - eh / 2, Math.round(barCy + (b.hud_eta_y || 0) * (H / 480))));
+      if (b.hud_card_plate === 1) {
+        ctx.fillStyle = 'rgba(14, 18, 26, 0.84)'; ctx.strokeStyle = 'rgba(70, 102, 140, 0.7)'; ctx.lineWidth = 1;
+        ctx.beginPath(); ctx.roundRect(ecx - ew / 2, ecy - eh / 2, ew, eh, 12 * scE); ctx.fill(); ctx.stroke();
+      }
+      ctx.textAlign = 'center';
+      ctx.fillStyle = tCol.hex;
+      ctx.font = `700 ${Math.round(22 * scE)}px "Segoe UI", sans-serif`;
+      ctx.fillText(s.arrival, ecx, ecy - 4 * scE);
+      ctx.fillStyle = tCol.accent;
+      ctx.font = `600 ${Math.round(14 * scE)}px "Segoe UI", sans-serif`;
+      ctx.fillText(`${s.remainingDist} · ${s.remaining}`, ecx, ecy + 20 * scE);
+    }
+    ctx.restore();
+  }
+
+  const modeLbl = b.hud_map_mode === 0 ? '全屏常驻' : b.hud_map_mode === 2 ? '仅指引条'
+    : `路口弹出(≤${b.hud_trigger_m}m · ${showMap ? '已弹出' : '巡航隐藏'})`;
+  const prevLbl = b.hud_preview ? ` · 原地预览 ${s.previewRemainSec}s` : '';
+  document.getElementById('hudPill').textContent = `${modeLbl} · ${b.hud_fps || 10} fps${prevLbl}`;
+}
+
+/* ---- Render BMW ID7 KOMBI Instrument Cluster ---- */
+function renderKombi() {
+  if (!STATE) return;
+  const b = STATE.backend, s = STATE.sim;
+  const ctx = kombiCtx, W = kombiCanvas.width, H = kombiCanvas.height;
+  ctx.fillStyle = '#050810'; ctx.fillRect(0, 0, W, H);
+
+  // Central map slot (1088x480 aspect scaled into center)
+  const mx = 104, my = 48, mw = W - 208, mh = H - 96;
+  if (b.cluster === 1) {
+    renderSourceMap(s.scene, STATE.patch.carplay_view.colours, false);
+    ctx.drawImage(srcCanvas, mx, my, mw, mh);
+    // Cluster turn card overlay (opacity + scale + top/bottom fine-tune + remaining time)
+    if (b.turn_card !== 'off' && b.carplay_card !== 1) {
+      const isTop = b.turn_card === 'top';
+      const sc = (b.turn_card_size_pct || 100) / 100;
+      const alpha = (b.turn_card_alpha != null ? b.turn_card_alpha : 82) / 100;
+      const baseW = Math.min(mw - 12, Math.round(260 * sc));
+      const ch = Math.round((isTop ? 46 : 30) * sc);
+      const ox = (isTop ? (b.turn_card_top_x || 0) : (b.turn_card_bot_x || 0)) * (mw / 1088);
+      const oy = (isTop ? (b.turn_card_top_y || 0) : (b.turn_card_bot_y || 0)) * (mh / 480);
+      const cx = Math.max(mx, Math.min(mx + mw - baseW, Math.round(mx + (mw - baseW) / 2 + ox)));
+      const cy = Math.max(my, Math.min(my + mh - ch, Math.round((isTop ? my + 8 : my + mh - ch - 8) + oy)));
+      ctx.save();
+      if (alpha > 0) {
+        ctx.fillStyle = `rgba(16, 20, 28, ${alpha.toFixed(2)})`;
+        ctx.beginPath(); ctx.roundRect(cx, cy, baseW, ch, 8 * sc); ctx.fill();
+      }
+      const caCol = (CARD_PALETTE[b.turn_card_arrow_col || 0] || CARD_PALETTE[0]).hex;
+      const ctCol = CARD_PALETTE[b.turn_card_text_col || 0] || CARD_PALETTE[0];
+      if (isTop) {
+        drawManeuverArrow(ctx, s.maneuver, cx + 22 * sc, cy + ch / 2, 30 * sc, caCol);
+        ctx.fillStyle = ctCol.hex; ctx.font = `700 ${Math.round(14 * sc)}px "Microsoft YaHei UI", sans-serif`;
+        ctx.fillText(`${s.distanceM} m`, cx + 42 * sc, cy + 19 * sc);
+        ctx.fillStyle = ctCol.sub; ctx.font = `500 ${Math.round(12 * sc)}px "Microsoft YaHei UI", sans-serif`;
+        ctx.fillText(s.road, cx + 42 * sc, cy + 37 * sc);
+        ctx.textAlign = 'right';
+        ctx.fillStyle = ctCol.hex; ctx.font = `700 ${Math.round(13 * sc)}px "Segoe UI", sans-serif`;
+        ctx.fillText(s.arrival, cx + baseW - 10 * sc, cy + 19 * sc);
+        ctx.fillStyle = ctCol.accent; ctx.font = `600 ${Math.round(11 * sc)}px "Segoe UI", sans-serif`;
+        ctx.fillText(`${s.remainingDist} · ${s.remaining}`, cx + baseW - 10 * sc, cy + 37 * sc);
+      } else {
+        drawManeuverArrow(ctx, s.maneuver, cx + 16 * sc, cy + ch / 2, 20 * sc, caCol);
+        ctx.fillStyle = ctCol.hex; ctx.font = `700 ${Math.round(12 * sc)}px "Microsoft YaHei UI", sans-serif`;
+        ctx.fillText(`${s.distanceM}m ${s.road}`, cx + 30 * sc, cy + 20 * sc);
+        ctx.textAlign = 'right';
+        ctx.fillStyle = ctCol.accent; ctx.font = `600 ${Math.round(11 * sc)}px "Segoe UI", sans-serif`;
+        ctx.fillText(`${s.arrival} ${s.remaining}`, cx + baseW - 8 * sc, cy + 20 * sc);
+      }
+      ctx.restore();
+    }
+    if (!b.hide_bmw_guidance) {
+      ctx.fillStyle = 'rgba(180, 48, 36, 0.78)';
+      ctx.fillRect(mx + mw - 122, my + 8, 114, 34);
+      ctx.fillStyle = '#fff'; ctx.font = '600 12px sans-serif';
+      ctx.fillText('BMW 原厂转向框', mx + mw - 114, my + 29);
+    }
+  } else {
+    ctx.fillStyle = '#0a1220'; ctx.fillRect(mx, my, mw, mh);
+    ctx.fillStyle = '#5a738f'; ctx.font = '600 16px "Microsoft YaHei UI", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('原厂仪表内容（投屏已关闭）', W / 2, H / 2);
+    ctx.textAlign = 'left';
+  }
+
+  // Left & Right BMW ID7 hexagonal angular gauges
+  ctx.strokeStyle = '#ff4d45'; ctx.lineWidth = 4;
+  ctx.beginPath(); ctx.moveTo(16, H - 30); ctx.lineTo(16, 84); ctx.lineTo(118, 34); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(W - 16, H - 30); ctx.lineTo(W - 16, 84); ctx.lineTo(W - 118, 34); ctx.stroke();
+  ctx.fillStyle = '#f2f7ff'; ctx.font = '700 32px "Segoe UI", sans-serif';
+  ctx.fillText(String(s.speedKmh), 30, H - 56);
+  ctx.font = '600 12px sans-serif'; ctx.fillStyle = '#8aa4c2';
+  ctx.fillText('km/h', 34, H - 38);
+  ctx.textAlign = 'right';
+  ctx.fillStyle = '#f2f7ff'; ctx.font = '700 26px "Segoe UI", sans-serif';
+  ctx.fillText('1.8', W - 30, H - 56);
+  ctx.font = '600 12px sans-serif'; ctx.fillStyle = '#8aa4c2';
+  ctx.fillText('x1000 rpm · D4', W - 30, H - 38);
+  ctx.textAlign = 'left';
+
+  const shownLbl = (b.cluster && b.hud) ? '仪表+HUD' : b.cluster ? '仅仪表' : b.hud ? '仅HUD' : '关闭';
+  const tcLbl = b.carplay_card ? '手机自带' : b.turn_card;
+  document.getElementById('clusterPill').textContent = b.cluster ? '仪表投屏运行中' : '仪表原厂界面';
+  document.getElementById('kombiInfo').textContent =
+    `显示：${shownLbl} · 卡片：${tcLbl} (${b.turn_card_size_pct || 100}% · 透明 ${b.turn_card_alpha != null ? b.turn_card_alpha : 82}%) · 顶(${b.turn_card_top_x||0},${b.turn_card_top_y||0}) 底(${b.turn_card_bot_x||0},${b.turn_card_bot_y||0})`;
+}
+
+/* ---- Refresh real 1812x638 CID Studio UI image ---- */
+let lastLoadedSeq = -1;
+let loadingCid = false;
+function refreshCidImage() {
+  if (!STATE) return;
+  const fallback = document.getElementById('rhmiFallback');
+  const exitedEl = document.getElementById('exitedOverlay');
+  exitedEl.style.display = STATE.sim.appExited ? 'flex' : 'none';
+  if (STATE.sim.classicUi) {
+    cidCanvas.style.display = 'none';
+    fallback.classList.add('show');
+    document.getElementById('cidStatus').textContent = '宝马原厂 RHMI 列表降级模式';
+    renderRhmiFallback();
+    return;
+  }
+  cidCanvas.style.display = 'block';
+  fallback.classList.remove('show');
+  const zoneLbl = STATE.studio.focusZone === 'rail' ? '一级菜单' : STATE.studio.focusZone === 'sub' ? '三级子项' : '二级菜单';
+  document.getElementById('cidStatus').textContent = `Studio GPU 实时画面 · ${zoneLbl} · 分页: ${STATE.studio.tab}`;
+  if (loadingCid || STATE.sim.frameSeq === lastLoadedSeq) return;
+  loadingCid = true;
+  const seq = STATE.sim.frameSeq;
+  const img = new Image();
+  img.onload = () => {
+    cidCtx.clearRect(0, 0, cidCanvas.width, cidCanvas.height);
+    cidCtx.drawImage(img, 0, 0);
+    lastLoadedSeq = seq;
+    loadingCid = false;
+    if (STATE && STATE.sim.frameSeq !== lastLoadedSeq) refreshCidImage();
+  };
+  img.onerror = () => { loadingCid = false; };
+  img.src = `/api/cid.png?seq=${seq}&t=${Date.now()}`;
+}
+
+function renderRhmiFallback() {
+  const b = STATE.backend;
+  const mainEl = document.getElementById('rhmiMainRows');
+  const subEl = document.getElementById('rhmiSubRows');
+  const shown = (b.cluster && b.hud) ? (b.hud_nav_only ? 'hud_nav' : 'both') : b.cluster ? 'cluster' : (b.hud ? (b.hud_nav_only ? 'hud_nav' : 'hud') : 'off');
+  mainEl.innerHTML = `
+    <div class="rhmi-row"><span>显示位置</span><select onchange="rhmiAct({type:'showOn',value:this.value})">
+      <option value="cluster" ${shown==='cluster'?'selected':''}>仅仪表</option>
+      <option value="hud" ${shown==='hud'?'selected':''}>仅 HUD</option>
+      <option value="hud_nav" ${shown==='hud_nav'?'selected':''}>仪表+导航HUD（平时仪表，导航双屏）</option>
+      <option value="both" ${shown==='both'?'selected':''}>仪表与 HUD</option>
+      <option value="off" ${shown==='off'?'selected':''}>关闭</option>
+    </select></div>
+    <div class="rhmi-row"><span>HUD 地图模式</span><select onchange="rhmiAct({type:'hudMapMode',value:this.value})">
+      <option value="always" ${b.hud_map_mode===0?'selected':''}>全屏常驻</option>
+      <option value="junction" ${b.hud_map_mode===1?'selected':''}>接近路口自动弹出大地图</option>
+      <option value="card_only" ${b.hud_map_mode===2?'selected':''}>仅显示指引条</option>
+    </select></div>
+    <div class="rhmi-row"><span>路口弹出距离</span><select onchange="rhmiAct({type:'hudTrigger',value:this.value})">
+      ${[150,250,350,500,700].map(m=>`<option value="${m}" ${b.hud_trigger_m===m?'selected':''}>${m} m</option>`).join('')}
+    </select></div>
+    <div class="rhmi-row"><span>HUD 地图大小：${b.hud_width_pct||57}%</span>
+      <input type="range" min="0" max="11" value="${Math.round(((b.hud_width_pct||57)-30)/5)}" onchange="rhmiAct({type:'hudSize',step:this.value})"></div>
+    <div class="rhmi-row"><span>HUD 路口放大裁切</span><button onclick="rhmiAct({type:'toggleZoom'})">${b.hud_zoom?'已开启':'已关闭'}</button></div>
+    <div class="rhmi-row"><span>HUD 导航指引条（箭头、路名与 ETA）</span><button onclick="rhmiAct({type:'toggleCard'})">${b.hud_card?'已开启':'已关闭'}</button></div>
+    <div class="rhmi-row"><span>返回 Studio 图形菜单</span><button class="active" onclick="postSim({classicUi:false})">打开 60fps 图形界面</button></div>
+  `;
+  const sliders = [
+    ['hud_crop_left','左侧裁切避让5AU',0,45,3,'%'],
+    ['hud_crop_right','右侧裁切',0,45,3,'%'],
+    ['hud_bg_fade','去背景强度',0,100,5,'%'],
+    ['hud_bg_top','上边半透明羽化',0,120,4,'px'],
+    ['hud_bg_bottom','下边半透明羽化',0,120,4,'px'],
+    ['hud_bg_left','左边半透明羽化',0,120,4,'px'],
+    ['hud_bg_right','右边半透明羽化',0,120,4,'px'],
+    ['hud_bg_cut','亮线阈值',120,245,5,''],
+    ['hud_bg_detail','车道/斑马线细节',0,100,5,'%'],
+    ['hud_bg_green','绿线保留强度',0,100,10,'%'],
+    ['hud_bg_warm','红橙路况保留',0,100,10,'%'],
+    ['hud_bg_gain','HUD 亮度增益',70,140,5,'%'],
+  ];
+  subEl.innerHTML = `
+    <div class="rhmi-row"><span>原地预览 HUD（20 秒）</span><button class="${b.hud_preview?'red':'active'}" onclick="rhmiAct({type:'togglePreview'})">${b.hud_preview?'停止预览':'开始预览'}</button></div>
+    <div class="rhmi-row"><span>HUD 去背景模式</span><select onchange="rhmiAct({type:'hudBgMode',value:this.value})">
+      <option value="off" ${b.hud_bg_mode===0?'selected':''}>关闭</option>
+      <option value="auto" ${b.hud_bg_mode===1?'selected':''}>自动（日夜通用）</option>
+      <option value="custom" ${b.hud_bg_mode===2?'selected':''}>自定义</option>
+    </select></div>
+    ${sliders.map(([k,lbl,mn,mx,st,u])=>`<div class="rhmi-row"><span>${lbl}：${b[k]}${u}</span>
+      <input type="range" min="0" max="${(mx-mn)/st}" value="${Math.round((b[k]-mn)/st)}" onchange="rhmiAct({type:'slider',key:'${k}',step:this.value})"></div>`).join('')}
+    <div class="rhmi-row"><span>指引条深色底板</span><button onclick="rhmiAct({type:'toggleCardPlate'})">${b.hud_card_plate?'深色底板':'纯悬浮'}</button></div>
+  `;
+}
+
+function renderIpcLog() {
+  if (!STATE) return;
+  const el = document.getElementById('ipcBox');
+  el.innerHTML = STATE.sim.ipcLog.map((r) =>
+    `<div class="ipc-row"><span class="t">[${r.ts}]</span> <span class="tg">${r.target}</span> &rarr; ${JSON.stringify(r.msg)}</div>`
+  ).join('') || '<div class="ipc-row" style="color:#58708c">点击中控屏任意按钮或拖动滑块，此处实时显示发往 waze-on-cluster / patchd 的控制报文…</div>';
+}
+
+const PAGE_SIM_VERSION = '0.22.32';
+function applyState(st) {
+  if (st && st.simVersion && st.simVersion !== PAGE_SIM_VERSION) {
+    location.reload();
+    return;
+  }
+  STATE = st;
+  document.getElementById('distSlider').value = st.sim.distanceM;
+  document.getElementById('distLbl').textContent = st.sim.distanceM >= 1000 ? (st.sim.distanceM/1000).toFixed(1)+' km' : st.sim.distanceM+' m';
+  document.getElementById('btnNavActive').textContent = `导航状态：${st.sim.navActive ? '导航中' : '空闲巡航'}`;
+  document.getElementById('btnNavActive').classList.toggle('active', !!st.sim.navActive);
+  document.getElementById('btnAutoDrive').textContent = `自动行车演示：${st.sim.autoDrive ? '开' : '关'}`;
+  document.getElementById('btnAutoDrive').classList.toggle('active', st.sim.autoDrive);
+  document.getElementById('btnLang').textContent = `语言：${st.sim.lang === 'zh' ? '中文' : 'English'}`;
+  document.getElementById('btnToggleUi').textContent = st.sim.classicUi ? '返回 Studio 图形菜单' : '切换原厂 RHMI 列表';
+  renderHud();
+  renderKombi();
+  refreshCidImage();
+  renderIpcLog();
+}
+
+/* ---- CID touch / drag forwarding straight into real StudioUi ---- */
+let dragging = false;
+function cidCoords(ev) {
+  const r = cidCanvas.getBoundingClientRect();
+  return {
+    x: Math.round((ev.clientX - r.left) * (cidCanvas.width / r.width)),
+    y: Math.round((ev.clientY - r.top) * (cidCanvas.height / r.height)),
+  };
+}
+function sendTouch(phase, x, y) {
+  fetch('/api/touch', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ phase, x, y }) });
+}
+cidCanvas.addEventListener('pointerdown', (e) => {
+  dragging = true;
+  cidCanvas.setPointerCapture(e.pointerId);
+  const p = cidCoords(e);
+  sendTouch('down', p.x, p.y);
+});
+let lastMoveTs = 0;
+cidCanvas.addEventListener('pointermove', (e) => {
+  if (!dragging) return;
+  const now = Date.now();
+  if (now - lastMoveTs < 45) return;
+  lastMoveTs = now;
+  const p = cidCoords(e);
+  sendTouch('move', p.x, p.y);
+});
+cidCanvas.addEventListener('pointerup', (e) => {
+  if (!dragging) return;
+  dragging = false;
+  const p = cidCoords(e);
+  sendTouch('up', p.x, p.y);
+});
+cidCanvas.addEventListener('wheel', (e) => {
+  e.preventDefault();
+  sendCcu(e.deltaY > 0 ? 'cw' : 'ccw');
+}, { passive: false });
+
+function sendCcu(action) {
+  fetch('/api/ccu', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action }) });
+}
+function postSim(patch) {
+  fetch('/api/sim', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(patch) });
+}
+function rhmiAct(a) { postSim({ rhmiAction: a }); }
+
+/* ---- Topbar & Driving controls ---- */
+document.getElementById('sceneSel').onchange = (e) => { customMapImg = null; postSim({ scene: e.target.value }); };
+document.getElementById('distSlider').oninput = (e) => postSim({ distanceM: Number(e.target.value) });
+document.getElementById('btnNavActive').onclick = () => postSim({ navActive: !(STATE && STATE.sim.navActive) });
+document.getElementById('btnAutoDrive').onclick = () => postSim({ autoDrive: !(STATE && STATE.sim.autoDrive) });
+document.getElementById('btnLang').onclick = () => postSim({ lang: (STATE && STATE.sim.lang === 'zh') ? 'en' : 'zh' });
+document.getElementById('btnToggleUi').onclick = () => postSim({ classicUi: !(STATE && STATE.sim.classicUi) });
+document.getElementById('manSel').onchange = (e) => {
+  const map = { right: ['中山大道', 'L|S|S|SR*'], left: ['长安街', 'LU*|L*|S|S|R'], straight: ['深南大道', 'L|S*|S*|R'], u_turn: ['进入 金谷北路', 'S|U*|LU*'] };
+  const [road, lanes] = map[e.target.value] || ['进入 金谷北路', 'S|U*|LU*'];
+  postSim({ maneuver: e.target.value, road, lanes });
+};
+document.getElementById('btnHudView').onclick = () => {
+  const order = ['overlay', 'raw', 'mask_black'];
+  const labels = { overlay: 'HUD视图：实景叠加', raw: 'HUD视图：去背景前原图', mask_black: 'HUD视图：纯真黑图层(Y=0)' };
+  hudViewMode = order[(order.indexOf(hudViewMode) + 1) % order.length];
+  document.getElementById('btnHudView').textContent = labels[hudViewMode];
+  renderHud();
+};
+document.getElementById('imgUpload').onchange = (e) => {
+  const file = e.target.files && e.target.files[0];
+  if (!file) return;
+  const img = new Image();
+  img.onload = () => { customMapImg = img; renderHud(); renderKombi(); };
+  img.src = URL.createObjectURL(file);
+};
+
+// Subscribe to live SSE stream from simulator server
+const es = new EventSource('/api/events');
+es.onmessage = (ev) => {
+  try { applyState(JSON.parse(ev.data)); } catch (e) {}
+};
+fetch('/api/state').then((r) => r.json()).then(applyState);
+</script>
+</body>
+</html>

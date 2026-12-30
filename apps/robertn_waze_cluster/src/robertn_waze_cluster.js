@@ -9,10 +9,11 @@ const OnlineApp = require('oap-sdk/src/core/OnlineApp.js');
 const logging = require('oap-sdk/src/logging/logging');
 const someipBuilders = require('oap-sdk/src/someip/someipBuilders');
 const i18n = require('./i18n.js');
-const { WazeClusterControl, SHOWN_ON, SHOWN_ON_ID8, MAP_COLOURS, TURN_CARD_MODES } = require('./waze_cluster_control.js');
+const { WazeClusterControl, SHOWN_ON, SHOWN_ON_ID8, MAP_COLOURS, TURN_CARD_MODES, HUD_MAP_MODES, HUD_TRIGGERS, HUD_BG_MODES } = require('./waze_cluster_control.js');
 const { LogsControl, ROWS: LOGS_ROWS } = require('./logs_control.js');
 const { MAIN, LOGS, HINTS } = require('./previews.js');
 const { ProfileSync, sessionReader } = require('./profile_sync.js');
+const { NavBridge } = require('./nav_bridge.js');
 
 const logger = logging.getSDKLogger();
 
@@ -51,6 +52,30 @@ const HUD_SIZE_NAME = 'wocHudSize';
 const HUD_POS_NAME = 'wocHudPos';
 const HUD_MOVE_NAMES = { left: 'wocHudLeft', right: 'wocHudRight', up: 'wocHudUp', down: 'wocHudDown' };
 const HUD_CENTRE_NAME = 'wocHudCentre';
+const HUD_MAP_MODE_NAME = 'wocHudMapMode';
+const HUD_TRIGGER_NAME = 'wocHudTrigger';
+const HUD_ZOOM_NAME = 'wocHudZoom';
+const HUD_CARD_NAME = 'wocHudCard';
+const HUD_ADV_BTN_NAME = 'wocHudAdvBtn';
+const HUD_STATE = 'ST_OnlineApps_WazeClusterHud';
+const HUD_PREVIEW_BOX = 'wocHudPreviewBox';
+const HUD_PREVIEW_BTN = 'wocHudPreview';
+const HUD_BG_MODE_NAME = 'wocHudBgMode';
+const HUD_BG_SLIDERS = [
+    ['wocHudBgFade', 'hud_bg_fade', 'Background removal: {0}', '{0} %'],
+    ['wocHudBgTop', 'hud_bg_top', 'Top edge feather: {0}', '{0} px'],
+    ['wocHudBgCut', 'hud_bg_cut', 'Bright-line threshold: {0}', null],
+    ['wocHudBgDetail', 'hud_bg_detail', 'Lane & zebra detail: {0}', '{0} %'],
+    ['wocHudBgGreen', 'hud_bg_green', 'Green route retention: {0}', '{0} %'],
+    ['wocHudBgWarm', 'hud_bg_warm', 'Traffic & signal retention: {0}', '{0} %'],
+    ['wocHudBgGain', 'hud_bg_gain', 'HUD brightness gain: {0}', '{0} %']
+];
+const HUD_CARD_PLATE_NAME = 'wocHudCardPlate';
+const HUD_CARD_SIZE_NAME = 'wocHudCardSize';
+const HUD_CARD_POS_NAME = 'wocHudCardPos';
+const HUD_CARD_MOVE_NAMES = { left: 'wocHudCardLeft', right: 'wocHudCardRight', up: 'wocHudCardUp', down: 'wocHudCardDown' };
+const HUD_CARD_CENTRE_NAME = 'wocHudCardCentre';
+const HUD_RESET_NAME = 'wocHudReset';
 const CAPTURE_NAME = 'wocCapture';
 const CAPTURE_STATUS = 'wocCaptureStatus';
 const LOGS_NAME = 'wocLogs';
@@ -92,22 +117,33 @@ class WazeClusterApp extends OnlineApp {
         this._actionById = {};
         this._lastPress = {};
         this._focus = { name: SHOW_ON_NAME };
+        this._hudFocus = { name: HUD_PREVIEW_BTN };
         this._logsFocus = CAPTURE_NAME;
         this._written = {};
         this._visible = false;
-        this._pages = { main: false, logs: false };
+        this._pages = { main: false, logs: false, hud: false };
         this._shownPage = 'main';   /* the page last shown, which shows again when the app does */
         this._hideTimer = null;
+        this._exitingApp = false;
+        this._exitUntil = 0;
         this._qr = { url: undefined, file: null, next: Date.now(), chain: Promise.resolve() };
         this._sawForeground = false;
         this._shutdownPromise = null;
         this._control = new WazeClusterControl({ log: logger });
-        this._control.on('change', () => this._render());
+        this._control.on('change', () => {
+            this._render();
+            if (this._studio) this._studio.requestRedraw();
+        });
         this._logs = new LogsControl({ log: logger });
         this._logs.on('change', () => this._renderLogs());
         /* the map settings per driver profile, page shown or not */
         this._profiles = new ProfileSync({ control: this._control, log: logger, readProfile: sessionReader(someipBuilders, logger) });
-        this._profiles.on('change', () => this._render());
+        this._profiles.on('change', () => {
+            this._render();
+            if (this._studio) this._studio.requestRedraw();
+        });
+        this._navBridge = new NavBridge({ someipBuilders, control: this._control, log: logger });
+        this._studio = null;
         this._control.setWriteTarget(() => this._profiles.writeTarget(), (w) => this._profiles.confirmWrite(w),
             () => this._profiles.loading());
         this._control.on('refused', () => this._profiles.load());
@@ -141,10 +177,12 @@ class WazeClusterApp extends OnlineApp {
     _appInitialized() {
         const pkg = this._packageJson || this.packageJson || {};
         logger.info(`robertn_waze_cluster ${this.getAppId()} v${pkg.version} starting`);
-        this._profiles.start();
+        try { this._profiles.start(); } catch (err) { logger.warn(`profiles start: ${err && err.message}`); }
         if (!this.rhmiApplication) {
             logger.info('no RhmiApplication for this start reason; initializing without a screen');
-            return this.initialized();
+            return this.initialized().then(() => {
+                setImmediate(() => this._startExtras(false));
+            });
         }
         const foregroundStart = this._startedForeground();
         const langReady = this._setupLanguage();
@@ -165,8 +203,61 @@ class WazeClusterApp extends OnlineApp {
                 }
                 const lastUuid = this.getLastExecutedEntryPointUuid &&
                     this.getLastExecutedEntryPointUuid();
+                setImmediate(() => this._startExtras(true));
                 return lastUuid ? this._onEntryPointExecute(lastUuid) : undefined;
             });
+    }
+
+    /* Non-critical background/GPU extras: started strictly AFTER initialized()
+     * so they can NEVER block OAP startup or leave the HMI stuck on Loading. */
+    _startExtras(withUi) {
+        if (this._shutdownPromise) return;
+        try {
+            this._navBridge.start();
+        } catch (err) {
+            logger.warn(`navBridge start failed: ${err && err.message}`);
+        }
+        if (!withUi || this._id8() || this._studio) return;
+        try {
+            const { StudioUi } = require('./studio_ui.js');
+            const appId = (typeof this.getAppId === 'function' && this.getAppId()) || 'robertn_waze_cluster';
+            this._studio = new StudioUi({
+                appId,
+                control: this._control,
+                profiles: this._profiles,
+                someipBuilders,
+                log: logger,
+                isZh: () => /^zh/i.test(i18n.language() || ''),
+                onOpenLogs: () => {
+                    if (this.rhmiApplication) {
+                        Promise.resolve(this.rhmiApplication.openState(LOGS_STATE))
+                            .catch((err) => logger.warn(`openState ${LOGS_STATE} failed: ${err && err.message}`));
+                    }
+                },
+                onClassic: () => this._render(),
+                onExit: () => {
+                    logger.info('studio_ui requested app exit');
+                    this._exitingApp = true;
+                    this._exitUntil = Date.now() + 1500;
+                    this._setVisible(false);
+                    const rhmi = this.rhmiApplication;
+                    if (rhmi && typeof rhmi.closeState === 'function') {
+                        Promise.resolve(rhmi.closeState(STATE_NAME))
+                            .catch((err) => logger.warn(`closeState ${STATE_NAME} failed: ${err && err.message}`));
+                    } else if (rhmi && typeof rhmi.close === 'function') {
+                        Promise.resolve(rhmi.close()).catch(() => {});
+                    }
+                },
+                onShownChange: (shown) => this._setMainRhmiSuppressed(shown),
+            });
+            this._studio.start();
+            if (this._visible && this._shownPage !== 'logs') {
+                this._studio.setHostVisible(true);
+            }
+        } catch (err) {
+            logger.warn(`StudioUi init failed (using native RHMI): ${err && err.message}`);
+            this._studio = null;
+        }
     }
 
     _startedForeground() {
@@ -182,15 +273,18 @@ class WazeClusterApp extends OnlineApp {
         const rhmi = this.rhmiApplication;
         this._state = rhmi.getByName(STATE_NAME);
         this._logsState = rhmi.getByName(LOGS_STATE);
-        if (!this._state || !this._logsState) {
-            return Promise.reject(new Error(`uiDescription has no ${STATE_NAME} or ${LOGS_STATE}`));
+        this._hudState = rhmi.getByName(HUD_STATE);
+        if (!this._state || !this._logsState || !this._hudState) {
+            return Promise.reject(new Error(`uiDescription has no ${STATE_NAME}, ${LOGS_STATE}, or ${HUD_STATE}`));
         }
         const names = [STATUS_NAME, MAP_NAME, RESTART_STATUS_NAME, ENABLE_NAME, DISABLE_NAME, WIFI_NAME, WIFI_HINT_NAME, LAYOUTS_PENDING_NAME, AA_STATUS_NAME,
             AA_ENABLE_NAME, AA_DISABLE_NAME, AA_ZOOM_NAME, AA_CARD_NAME, CP_COLOURS_NAME, CP_SAME_VIEW_NAME, CP_SAME_VIEW_OFF_NAME, RESTART_NAME, GUIDE_NAME, TURN_CARD_NAME, TURN_CARD_SHOW_NAME, TURN_CARD_HINT_NAME,
-            HEAD_GENERAL_NAME, HEAD_HUD_NAME, SHOW_ON_NAME, PROFILE_NAME, PROFILE_STATUS_NAME, HUD_NAME, HUD_KEEP_NAME, HUD_SIZE_NAME, HUD_POS_NAME]
-            .concat(Object.values(HUD_MOVE_NAMES), [HUD_CENTRE_NAME, CAPTURE_NAME, CAPTURE_STATUS,
+            HEAD_GENERAL_NAME, HEAD_HUD_NAME, SHOW_ON_NAME, PROFILE_NAME, PROFILE_STATUS_NAME, HUD_NAME, HUD_KEEP_NAME, HUD_SIZE_NAME, HUD_POS_NAME,
+            HUD_MAP_MODE_NAME, HUD_TRIGGER_NAME, HUD_ZOOM_NAME, HUD_CARD_NAME, HUD_ADV_BTN_NAME,
+            HUD_PREVIEW_BTN, HUD_BG_MODE_NAME, HUD_CARD_PLATE_NAME, HUD_CARD_SIZE_NAME, HUD_CARD_POS_NAME, HUD_CARD_CENTRE_NAME, HUD_RESET_NAME]
+            .concat(Object.values(HUD_MOVE_NAMES), Object.values(HUD_CARD_MOVE_NAMES), HUD_BG_SLIDERS.map((s) => s[0]), [HUD_CENTRE_NAME, CAPTURE_NAME, CAPTURE_STATUS,
                 LOGS_NAME, LOGS_SAVE, LOGS_STATUS, LOGS_PREVIEW, LOGS_URL], LOGS_ROW_NAMES);
-        if (!this._id8()) names.push(PREVIEW_NAME, CP_TURN_CARD_NAME, TURN_CARD_SIZE_NAME);
+        if (!this._id8()) names.push(PREVIEW_NAME, HUD_PREVIEW_BOX, CP_TURN_CARD_NAME, TURN_CARD_SIZE_NAME);
         names.forEach((name) => { this._components[name] = rhmi.getByName(name); });
         const missing = names.filter((name) => !this._components[name]);
         if (missing.length) {
@@ -215,7 +309,7 @@ class WazeClusterApp extends OnlineApp {
             /* the HMI ticks or unticks the box itself; the render's answer
              * decides what it shows */
             delete this._written[`selected:${GUIDE_NAME}`];
-            this._control.toggleGuidance();
+            if (!this._control.toggleGuidance()) this._render();
         });
         this._bind(TURN_CARD_SHOW_NAME, () => this._control.showTurnCardExample());
         this._bind(HUD_KEEP_NAME, () => {
@@ -233,7 +327,10 @@ class WazeClusterApp extends OnlineApp {
         // The SDK selects the item before the control can accept or refuse it.
         [[SHOW_ON_NAME, this._shownOnChoices(), (v) => this._control.showOn(v)], [TURN_CARD_NAME, TURN_CARD_MODES, (v) => this._control.setTurnCard(v)],
             [CP_TURN_CARD_NAME, TURN_CARD_MODES, (v) => this._control.setTurnCard(v)],
-            [CP_COLOURS_NAME, MAP_COLOURS, (v) => this._control.setMapColours(v)]]
+            [CP_COLOURS_NAME, MAP_COLOURS, (v) => this._control.setMapColours(v)],
+            [HUD_MAP_MODE_NAME, HUD_MAP_MODES, (v) => this._control.setHudMapMode(v)],
+            [HUD_TRIGGER_NAME, HUD_TRIGGERS, (v) => this._control.setHudTriggerM(v)],
+            [HUD_BG_MODE_NAME, HUD_BG_MODES, (v) => this._control.setHudBgMode(v)]]
             .filter(([name]) => name !== CP_TURN_CARD_NAME || !this._id8())
             .forEach(([name, values, set]) => this._components[name].on('action', (ev) => this._press(name, () => {
                 delete this._written[`cell:${name}:SelectedItem`];
@@ -242,9 +339,12 @@ class WazeClusterApp extends OnlineApp {
             })));
         /* the SDK writes a slider's new step after telling it: the step it
          * shows is written again after that */
-        [[TURN_CARD_SIZE_NAME, (step) => this._control.setTurnCardSizeStep(step)], [HUD_SIZE_NAME, (step) => this._control.setHudSizeStep(step)], [AA_ZOOM_NAME, (step) => this._control.setZoomStep(step)]]
+        [[TURN_CARD_SIZE_NAME, (step) => this._control.setTurnCardSizeStep(step)], [HUD_SIZE_NAME, (step) => this._control.setHudSizeStep(step)], [AA_ZOOM_NAME, (step) => this._control.setZoomStep(step)],
+            [HUD_CARD_SIZE_NAME, (step) => this._control.setHudSliderStep('hud_card_size', step)]]
+            .concat(HUD_BG_SLIDERS.map(([compName, key]) => [compName, (step) => this._control.setHudSliderStep(key, step)]))
             .filter(([name]) => name !== TURN_CARD_SIZE_NAME || !this._id8())
             .forEach(([name, set]) => this._components[name].on('changed', (step) => {
+                if (this._studio && this._studio.shown) return;
                 if (step !== this._written[`cell:${name}:0:Value`]) {
                     logger.info(`SLIDER ${name} ${step}`);
                     delete this._written[`cell:${name}:0:Value`];
@@ -254,14 +354,29 @@ class WazeClusterApp extends OnlineApp {
             }));
         Object.keys(HUD_MOVE_NAMES).forEach((dir) => this._bind(HUD_MOVE_NAMES[dir], () => this._control.moveHud(dir)));
         this._bind(HUD_CENTRE_NAME, () => this._control.centreHud());
+        this._bind(HUD_ZOOM_NAME, () => { delete this._written[`selected:${HUD_ZOOM_NAME}`]; this._control.toggleHudZoom(); this._render(); });
+        this._bind(HUD_CARD_NAME, () => { delete this._written[`selected:${HUD_CARD_NAME}`]; this._control.toggleHudCard(); this._render(); });
+        this._bind(HUD_ADV_BTN_NAME, () => Promise.resolve(rhmi.openState(HUD_STATE))
+            .catch((err) => logger.warn(`openState ${HUD_STATE} failed: ${err && err.message}`)));
+        this._bind(HUD_PREVIEW_BTN, () => this._control.toggleHudPreview());
+        this._bind(HUD_CARD_PLATE_NAME, () => { delete this._written[`selected:${HUD_CARD_PLATE_NAME}`]; this._control.toggleHudCardPlate(); this._render(); });
+        Object.keys(HUD_CARD_MOVE_NAMES).forEach((dir) => this._bind(HUD_CARD_MOVE_NAMES[dir], () => this._control.moveHudCard(dir)));
+        this._bind(HUD_CARD_CENTRE_NAME, () => this._control.centreHudCard());
+        this._bind(HUD_RESET_NAME, () => this._control.resetHudDefaults());
         this._bind(CAPTURE_NAME, () => this._control.capture());
         this._bind(LOGS_NAME, () => Promise.resolve(rhmi.openState(LOGS_STATE))
             .catch((err) => logger.warn(`openState ${LOGS_STATE} failed: ${err && err.message}`)));
         this._bind(LOGS_SAVE, () => this._logs.save());
         if (!this._id8()) {
-            this._bindFocus(Object.keys(MAIN), (name, row) => {
+            const hudSubKeys = [HUD_PREVIEW_BTN, HUD_BG_MODE_NAME, HUD_CARD_PLATE_NAME, HUD_CARD_SIZE_NAME,
+                HUD_CARD_CENTRE_NAME, HUD_RESET_NAME].concat(Object.values(HUD_CARD_MOVE_NAMES), HUD_BG_SLIDERS.map((s) => s[0]));
+            this._bindFocus(Object.keys(MAIN).filter((k) => !hudSubKeys.includes(k)), (name, row) => {
                 this._focus = { name, row };
                 this._renderPreview();
+            });
+            this._bindFocus(hudSubKeys, (name, row) => {
+                this._hudFocus = { name, row };
+                this._renderHudPreview();
             });
             this._bindFocus([CAPTURE_NAME, LOGS_SAVE, LOGS_URL].concat(LOGS_ROW_NAMES), (name) => {
                 this._logsFocus = name;
@@ -284,9 +399,13 @@ class WazeClusterApp extends OnlineApp {
                 return;
             }
             if (Object.prototype.hasOwnProperty.call(stack, 'ROOT_APP')) {
+                if (this._exitingApp && Date.now() < this._exitUntil) {
+                    return;
+                }
                 this._sawForeground = true;
                 this._setVisible(true);
             } else if (this._sawForeground) {
+                this._exitingApp = false;
                 this._setVisible(false);
             }
         });
@@ -299,6 +418,7 @@ class WazeClusterApp extends OnlineApp {
         });
         this._state.on('visible', (event) => this._pageVisible('main', isTrue(event && event.visible)));
         this._logsState.on('visible', (event) => this._pageVisible('logs', isTrue(event && event.visible)));
+        this._hudState.on('visible', (event) => this._pageVisible('hud', isTrue(event && event.visible)));
         this._removeStaleQr();
         const waitLang = langReady ? Promise.race([langReady, new Promise((resolve) => {
             const tm = setTimeout(resolve, LANG_INIT_WAIT_MS);
@@ -306,7 +426,7 @@ class WazeClusterApp extends OnlineApp {
                 tm.unref();
             }
         })]) : Promise.resolve();
-        return Promise.all([this._state.updateResources(), this._logsState.updateResources(), waitLang]).then(() => {
+        return Promise.all([this._state.updateResources(), this._logsState.updateResources(), this._hudState.updateResources(), waitLang]).then(() => {
             logger.info(`page ready: ${names.length} components found`);
             this._rhmiReady = true;
             this._render();
@@ -368,7 +488,36 @@ class WazeClusterApp extends OnlineApp {
         comp.on('action', () => this._press(name, handler));
     }
 
+    /* Hide/restore main State 1 RHMI controls when Studio GPU UI covers the
+     * screen, so the HMI behind the overlay never steals rotary focus or clicks. */
+    _setMainRhmiSuppressed(hide) {
+        if (this._id8() || !this._rhmiReady) return;
+        const mainControls = [
+            HEAD_GENERAL_NAME, SHOW_ON_NAME, PROFILE_NAME, PROFILE_STATUS_NAME, STATUS_NAME, MAP_NAME,
+            GUIDE_NAME, TURN_CARD_NAME, CP_TURN_CARD_NAME, TURN_CARD_SIZE_NAME, TURN_CARD_SHOW_NAME,
+            TURN_CARD_HINT_NAME, HEAD_HUD_NAME, HUD_NAME, HUD_KEEP_NAME, HUD_SIZE_NAME, HUD_POS_NAME,
+            HUD_CENTRE_NAME, HUD_MAP_MODE_NAME, HUD_TRIGGER_NAME, HUD_ZOOM_NAME, HUD_CARD_NAME,
+            HUD_ADV_BTN_NAME, CP_COLOURS_NAME, CP_SAME_VIEW_NAME, CP_SAME_VIEW_OFF_NAME,
+            LAYOUTS_PENDING_NAME, WIFI_NAME, WIFI_HINT_NAME, ENABLE_NAME, DISABLE_NAME,
+            AA_STATUS_NAME, AA_ENABLE_NAME, AA_DISABLE_NAME, AA_ZOOM_NAME, AA_CARD_NAME,
+            RESTART_NAME, RESTART_STATUS_NAME, LOGS_NAME, PREVIEW_NAME,
+        ].concat(Object.values(HUD_MOVE_NAMES));
+        if (hide) {
+            mainControls.forEach((n) => {
+                if (this._components[n]) this._setVisibleComp(n, false);
+            });
+        } else {
+            this._written = {};
+            this._render();
+        }
+    }
+
     _press(name, handler) {
+        /* While GPU Studio UI is covering the main page, ignore any stray RHMI
+         * clicks from hidden list components behind the overlay (allow Logs page). */
+        if (this._studio && this._studio.shown && !this._pages.logs) {
+            return;
+        }
         const now = Date.now();
         if (now - (this._lastPress[name] || 0) < PRESS_DEDUPE_MS) {
             return;
@@ -406,6 +555,8 @@ class WazeClusterApp extends OnlineApp {
         if (this._shutdownPromise || !this.rhmiApplication || !uuid) {
             return Promise.resolve();
         }
+        this._exitingApp = false;
+        this._exitUntil = 0;
         this._sawForeground = true;
         /* the tile opens the main page, whichever page the app was left on;
          * its stack change may have come first and opened the Logs page's socket */
@@ -425,16 +576,25 @@ class WazeClusterApp extends OnlineApp {
             return;
         }
         this._pages[page] = visible;
+        if (this._exitingApp && Date.now() < this._exitUntil) {
+            return;
+        }
+        if (this._exitingApp && Date.now() >= this._exitUntil) {
+            this._exitingApp = false;
+        }
         if (visible) {
             this._shownPage = page;
         }
         if (page === 'logs') {
             if (visible) {
+                if (this._studio) this._studio.setHostVisible(false);
                 this._logs.open();
                 this._renderLogs();
             } else {
                 this._logs.close();
             }
+        } else if (page === 'main' && this._studio) {
+            this._studio.setHostVisible(visible);
         }
         clearTimeout(this._hideTimer);
         this._hideTimer = null;
@@ -445,7 +605,7 @@ class WazeClusterApp extends OnlineApp {
             if (this._control.connectedPatch() && !this._profiles.loading() && (page === 'main' || !wasVisible)) {
                 this._profiles.load();
             }
-        } else if (!this._pages.main && !this._pages.logs) {
+        } else if (!this._pages.main && !this._pages.logs && !this._pages.hud) {
             this._hideTimer = setTimeout(() => {
                 this._hideTimer = null;
                 this._setVisible(false);
@@ -455,7 +615,7 @@ class WazeClusterApp extends OnlineApp {
 
     _setVisible(visible) {
         if (!visible) {
-            this._pages = { main: false, logs: false };
+            this._pages = { main: false, logs: false, hud: false };
             this._logs.close();
         }
         if (this._shutdownPromise || this._visible === visible) {
@@ -466,6 +626,9 @@ class WazeClusterApp extends OnlineApp {
         this._reportVisibilityStatus(visible);
         if (visible) {
             this._control.open();
+            if (this._studio && this._shownPage !== 'logs') {
+                this._studio.setHostVisible(true);
+            }
             /* back from an overlay or another app on the Logs page, which
              * says nothing of its own */
             if (this._shownPage === 'logs') {
@@ -474,6 +637,7 @@ class WazeClusterApp extends OnlineApp {
                 this._renderLogs();
             }
         } else {
+            if (this._studio) this._studio.setHostVisible(false);
             this._control.close();
         }
     }
@@ -517,6 +681,9 @@ class WazeClusterApp extends OnlineApp {
         const c = this._control;
         if (name === SHOW_ON_NAME) return this._shownOnChoices().indexOf(c.shownOn());
         if (name === CP_COLOURS_NAME) return MAP_COLOURS.indexOf(c.mapColours());
+        if (name === HUD_MAP_MODE_NAME) return HUD_MAP_MODES.indexOf(c.hudMapMode());
+        if (name === HUD_TRIGGER_NAME) return HUD_TRIGGERS.indexOf(c.hudTriggerM());
+        if (name === HUD_BG_MODE_NAME) return HUD_BG_MODES.indexOf(c.hudBgMode());
         return TURN_CARD_MODES.indexOf(c.turnCard());
     }
 
@@ -587,6 +754,9 @@ class WazeClusterApp extends OnlineApp {
 
     _render() {
         if (!this._state || this._shutdownPromise) {
+            return;
+        }
+        if (this._studio && this._studio.shown) {
             return;
         }
         const c = this._control;
@@ -683,7 +853,52 @@ class WazeClusterApp extends OnlineApp {
         this._write(HUD_POS_NAME, c.hudPositionText());
         Object.keys(HUD_MOVE_NAMES).forEach((dir) => this._setEnabled(HUD_MOVE_NAMES[dir], c.canMoveHud(dir)));
         this._setEnabled(HUD_CENTRE_NAME, c.canCentreHud());
+        /* G38 HUD map mode, guidance bar, vector lanes & background removal */
+        const cfgOk = c.canChangeHudConfig();
+        this._writeValueList(HUD_MAP_MODE_NAME, t('HUD map mode'));
+        this._setEnabled(HUD_MAP_MODE_NAME, cfgOk);
+        this._writeValueList(HUD_TRIGGER_NAME, t('Junction popup distance'));
+        this._setVisibleComp(HUD_TRIGGER_NAME, c.hudMapMode() === 'junction');
+        this._setEnabled(HUD_TRIGGER_NAME, cfgOk);
+        this._write(HUD_ZOOM_NAME, t('Junction zoom crop'));
+        this._setSelected(HUD_ZOOM_NAME, c.hudZoom() === true);
+        this._setEnabled(HUD_ZOOM_NAME, cfgOk);
+        this._write(HUD_CARD_NAME, t('HUD guidance bar (arrow, road & ETA)'));
+        this._setSelected(HUD_CARD_NAME, c.hudCard() === true);
+        this._setEnabled(HUD_CARD_NAME, cfgOk);
+        this._write(HUD_ADV_BTN_NAME, t('HUD background & guidance settings'));
+        this._setEnabled(HUD_ADV_BTN_NAME, cfgOk);
+        /* State 3: HUD background removal & guidance tuning subpage */
+        this._write(HUD_PREVIEW_BTN, c.hudPreviewActive() ? t('Stop HUD preview') : t('Preview on HUD (20 s)'));
+        this._setEnabled(HUD_PREVIEW_BTN, cfgOk);
+        this._writeValueList(HUD_BG_MODE_NAME, t('HUD background removal'));
+        this._setEnabled(HUD_BG_MODE_NAME, cfgOk);
+        const bgOn = cfgOk && c.hudBgMode() !== 'off';
+        HUD_BG_SLIDERS.forEach(([compName, key, label, fmt]) => {
+            const val = c.hudSliderValue(key);
+            const shown = val === null ? '—' : (fmt ? t(fmt, val) : String(val));
+            this._writeCell(compName, 'TextDescription', t(label, shown), 'Text', 0);
+            const step = c.hudSliderStep(key);
+            if (step !== null) this._writeCell(compName, 'Value', step, 'SInt', 0);
+            this._setEnabled(compName, bgOn);
+        });
+        this._write(HUD_CARD_PLATE_NAME, t('Dark plate behind guidance bar'));
+        this._setSelected(HUD_CARD_PLATE_NAME, c.hudCardPlate() === true);
+        this._setEnabled(HUD_CARD_PLATE_NAME, cfgOk);
+        const csz = c.hudSliderValue('hud_card_size');
+        this._writeCell(HUD_CARD_SIZE_NAME, 'TextDescription', t('Guidance bar size: {0}', csz === null ? '—' : t('{0} %', csz)), 'Text', 0);
+        const cszStep = c.hudSliderStep('hud_card_size');
+        if (cszStep !== null) this._writeCell(HUD_CARD_SIZE_NAME, 'Value', cszStep, 'SInt', 0);
+        this._setEnabled(HUD_CARD_SIZE_NAME, cfgOk);
+        this._write(HUD_CARD_POS_NAME, c.hudCardPositionText());
+        [[HUD_CARD_MOVE_NAMES.left, t('Move left')], [HUD_CARD_MOVE_NAMES.right, t('Move right')],
+            [HUD_CARD_MOVE_NAMES.up, t('Move up')], [HUD_CARD_MOVE_NAMES.down, t('Move down')],
+            [HUD_CARD_CENTRE_NAME, t('Centre')], [HUD_RESET_NAME, t('Reset HUD defaults')]].forEach(([name, text]) => {
+            this._write(name, text);
+            this._setEnabled(name, cfgOk);
+        });
         this._renderPreview();
+        this._renderHudPreview();
         this._renderLogsPreview();
     }
 
@@ -723,6 +938,18 @@ class WazeClusterApp extends OnlineApp {
         const text = this._hint(name) || caption;
         this._writeCell(PREVIEW_NAME, 'Description', t(text), 'Text', 0);
         this._writeCell(PREVIEW_NAME, 'Illustration', 'preview-' + image + '.png', 'ResourceId', 0);
+    }
+
+    _renderHudPreview() {
+        if (this._id8() || !this._components[HUD_PREVIEW_BOX]) return;
+        const { name, row } = this._hudFocus;
+        const item = MAIN[name];
+        if (!item) return;
+        const choice = item.choices && (item.choices[row] || item.choices[this._selectedRow(name)]);
+        const { image, text: caption } = choice || item;
+        const text = this._hint(name) || caption;
+        this._writeCell(HUD_PREVIEW_BOX, 'Description', t(text), 'Text', 0);
+        this._writeCell(HUD_PREVIEW_BOX, 'Illustration', 'preview-' + image + '.png', 'ResourceId', 0);
     }
 
     _renderLogsPreview() {
@@ -856,6 +1083,8 @@ class WazeClusterApp extends OnlineApp {
         this._control.close();
         this._logs.close();
         this._profiles.stop();
+        this._navBridge.stop();
+        if (this._studio) this._studio.stop();
         this._shutdownPromise = this._qr.chain
             .then(() => this._qr.file && this._retireQr(this.rhmiApplication.getResourceBundle(), this._qr.file))
             .then(() => this.destroyBundles().catch((err) =>

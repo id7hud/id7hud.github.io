@@ -144,8 +144,63 @@ const SIZE = '1088x480';
  * else HUD_STANDARD_PCT, about what iDrive 7's fitted box is. */
 const HUD_SIZE_STEPS = 11, HUD_STEP_PCT = 5, HUD_MAX_PCT = 85, HUD_STANDARD_PCT = 57;
 const CARD_MIN_PCT = 75, CARD_MAX_PCT = 150, CARD_STEP_PCT = 5;
+const HUD_MAP_MODES = ['always', 'junction', 'card_only'];
+const HUD_TRIGGERS = [150, 250, 350, 500, 700];
+const HUD_FPS_OPTIONS = [10, 15, 20, 30];
+const HUD_BG_MODES = ['off', 'auto', 'custom'];
+const HUD_SLIDERS = {
+    hud_bg_fade:     { min: 0,   max: 100, step: 5,  def: 100 },
+    hud_bg_top:      { min: 0,   max: 120, step: 4,  def: 16 },
+    hud_bg_bottom:   { min: 0,   max: 120, step: 4,  def: 16 },
+    hud_bg_left:     { min: 0,   max: 120, step: 4,  def: 24 },
+    hud_bg_right:    { min: 0,   max: 120, step: 4,  def: 24 },
+    hud_bg_cut:      { min: 120, max: 245, step: 5,  def: 165 },
+    hud_bg_detail:   { min: 0,   max: 100, step: 5,  def: 100 },
+    hud_bg_green:    { min: 0,   max: 100, step: 10, def: 100 },
+    hud_bg_warm:     { min: 0,   max: 100, step: 10, def: 80 },
+    hud_bg_gain:     { min: 70,  max: 140, step: 5,  def: 100 },
+    hud_zoom_pct:    { min: 110, max: 220, step: 10, def: 150 },
+    hud_crop_left:        { min: 0,   max: 45,  step: 3,  def: 18 },
+    hud_crop_right:       { min: 0,   max: 45,  step: 3,  def: 0 },
+    hud_ceil_y:           { min: 0,   max: 240, step: 10, def: 0 },
+    hud_floor_y:          { min: 0,   max: 200, step: 10, def: 90 },
+    hud_card_size:        { min: 75,  max: 150, step: 5,  def: 100 },
+    hud_arrow_size:       { min: 75,  max: 200, step: 5,  def: 115 },
+    hud_road_size:        { min: 75,  max: 150, step: 5,  def: 100 },
+    hud_eta_size:         { min: 75,  max: 150, step: 5,  def: 100 },
+    hud_speed_arrow_size: { min: 60,  max: 160, step: 5,  def: 100 },
+    turn_card_alpha:      { min: 0,   max: 100, step: 5,  def: 82 }
+};
+const CARD_COLORS = [
+    { id: 0, en: 'White',  zh: '纯白', hex: '#ffffff', sub: '#d4e0f0', accent: '#96deff' },
+    { id: 1, en: 'Ice',    zh: '冰蓝', hex: '#5ce1ff', sub: '#b8f1ff', accent: '#b8f1ff' },
+    { id: 2, en: 'Green',  zh: '翠绿', hex: '#38f28c', sub: '#a8f7cb', accent: '#a8f7cb' },
+    { id: 3, en: 'Amber',  zh: '琥珀', hex: '#ffb32c', sub: '#ffd98a', accent: '#ffd98a' },
+    { id: 4, en: 'Yellow', zh: '亮黄', hex: '#ffe84a', sub: '#fff39e', accent: '#fff39e' },
+    { id: 5, en: 'M Red',  zh: '运动红', hex: '#ff5a52', sub: '#ffa8a3', accent: '#ffa8a3' },
+];
+const HUD_ONLY_DEFAULTS = {
+    hud_fps: 20,
+    hud_map_mode: 0, hud_trigger_m: 350, hud_zoom: 0, hud_zoom_pct: 150, hud_crop_left: 18, hud_crop_right: 0, hud_ceil_y: 0, hud_floor_y: 90,
+    hud_card: 1, hud_show_arrow: 1, hud_show_road: 1, hud_show_eta: 1, hud_show_lanes: 1, hud_lanes_anchor: 0, hud_card_plate: 0,
+    hud_card_size: 100, hud_card_x: -80, hud_card_y: 20, hud_card_swap: 0,
+    hud_arrow_size: 115, hud_arrow_x: 0, hud_arrow_y: 0,
+    hud_road_size: 100, hud_road_x: 0, hud_road_y: 0,
+    hud_eta_size: 100, hud_eta_x: 400, hud_eta_y: 340,
+    hud_speed_arrow_size: 100, hud_speed_arrow_x: 0, hud_speed_arrow_y: 0,
+    hud_arrow_col: 0, hud_text_col: 0,
+    hud_bg_mode: 2, hud_bg_fade: 100, hud_bg_cut: 165, hud_bg_detail: 100,
+    hud_bg_green: 100, hud_bg_warm: 80, hud_bg_gain: 100, hud_bg_top: 16, hud_bg_bottom: 16, hud_bg_left: 24, hud_bg_right: 24
+};
+const CLUSTER_CARD_DEFAULTS = {
+    turn_card_alpha: 82, turn_card_arrow_col: 0, turn_card_text_col: 0,
+    turn_card_top_x: 0, turn_card_top_y: 0, turn_card_bot_x: 0, turn_card_bot_y: 0
+};
+const CLUSTER_CARD_KEYS = Object.keys(CLUSTER_CARD_DEFAULTS);
+const HUD_DEFAULTS = Object.assign({ hud_nav_only: 0 }, HUD_ONLY_DEFAULTS, CLUSTER_CARD_DEFAULTS);
+const HUD_EXTRA_KEYS = Object.keys(HUD_DEFAULTS);
 /* Where the map can show, the choices in their order on the page. */
-const SHOWN_ON = ['cluster', 'hud', 'both', 'off'];
+const SHOWN_ON = ['cluster', 'hud', 'hud_nav', 'both', 'off'];
 /* iDrive 8's: its cluster always shows the map, so the HUD map is the choice. */
 const SHOWN_ON_ID8 = ['cluster', 'both'];
 /* The HUD map moved from its centre, HUD_MOVE_PX a press, within +-HUD_MOVE_MAX; the render holds it inside the
@@ -371,15 +426,18 @@ function failedText(st, product, canPatch) {
     return canPatch ? t('Failed — press Patch to try again') : t('Failed');
 }
 
-/* Where a render status shows the map: 'cluster', 'hud', 'both', 'off'
+/* Where a render status shows the map: 'cluster', 'hud', 'hud_nav', 'both', 'off'
  * (neither), or null while it has not said. */
 function shownOnOf(rs) {
     const said = (v) => v === 0 || v === 1;
     if (!said(rs.cluster) || !said(rs.hud)) {
         return null;
     }
-    const cluster = rs.cluster === 1, hud = rs.hud === 1;
-    return cluster && hud ? 'both' : cluster ? 'cluster' : hud ? 'hud' : 'off';
+    const cluster = rs.cluster === 1, hud = rs.hud === 1, navOnly = rs.hud_nav_only === 1;
+    if (cluster && hud) return navOnly ? 'hud_nav' : 'both';
+    if (cluster) return 'cluster';
+    if (hud) return navOnly ? 'hud_nav' : 'hud';
+    return 'off';
 }
 
 /* The render's commands for map settings as patchd keeps them: a display
@@ -393,14 +451,22 @@ function renderCommands(s) {
     if (s.hud_keep_shown === 0 || s.hud_keep_shown === 1) {
         hud.hud_keep_shown = on(s.hud_keep_shown);
     }
+    HUD_EXTRA_KEYS.forEach((k) => {
+        if (typeof s[k] === 'number' && Number.isInteger(s[k])) {
+            hud[k] = String(s[k]);
+        }
+    });
     return shows.map((d) => ({ cmd: d, on: on(s[d]) })).concat([hud]);
 }
 
 /* Whether the render's status shows map settings as patchd keeps them. */
 function renderShows(rs, s) {
-    return rs.cluster === s.cluster && rs.hud === s.hud && rs.hud_width_pct === s.hud_width_pct &&
+    if (!(rs.cluster === s.cluster && rs.hud === s.hud && rs.hud_width_pct === s.hud_width_pct &&
         rs.hud_x === s.hud_offset_x && rs.hud_y === s.hud_offset_y &&
-        (!(s.hud_keep_shown === 0 || s.hud_keep_shown === 1) || rs.hud_keep_shown === undefined || rs.hud_keep_shown === s.hud_keep_shown);
+        (!(s.hud_keep_shown === 0 || s.hud_keep_shown === 1) || rs.hud_keep_shown === undefined || rs.hud_keep_shown === s.hud_keep_shown))) {
+        return false;
+    }
+    return HUD_EXTRA_KEYS.every((k) => typeof s[k] !== 'number' || rs[k] === undefined || rs[k] === s[k]);
 }
 
 /* After a zoom or turn-card value that waits for the next head-unit start. */
@@ -651,7 +717,9 @@ class WazeClusterControl extends EventEmitter {
             return null;
         }
         const on = this.shownOn();
-        return on === null ? null : on === 'both' || on === display;
+        if (on === null) return null;
+        if (on === 'both' || on === 'hud_nav') return true;
+        return on === display;
     }
 
     /* A choice goes to the render and is saved by patchd, for the driver
@@ -671,10 +739,22 @@ class WazeClusterControl extends EventEmitter {
         if (!(this.native() ? SHOWN_ON_ID8 : SHOWN_ON).includes(choice) || !this.canChooseShownOn() || choice === this.shownOn()) {
             return;
         }
-        const want = { cluster: choice === 'cluster' || choice === 'both', hud: choice === 'hud' || choice === 'both' };
+        const want = {
+            cluster: choice === 'cluster' || choice === 'both' || choice === 'hud_nav',
+            hud: choice === 'hud' || choice === 'hud_nav' || choice === 'both',
+            hud_nav_only: choice === 'hud_nav' ? 1 : 0,
+        };
         const changes = ['cluster', 'hud'].filter((d) => this._shows(d) !== want[d]).sort((a, b) => want[b] - want[a]);
+        const pairs = changes.map((d) => [{ cmd: d, on: want[d] ? '1' : '0' }, { cmd: d, on: want[d] ? 1 : 0 }]);
+        const curNav = this.renderStatus && this.renderStatus.hud_nav_only === 1 ? 1 : 0;
+        if (curNav !== want.hud_nav_only || choice === 'hud_nav') {
+            pairs.push([
+                { cmd: 'hud', hud_nav_only: String(want.hud_nav_only) },
+                { cmd: 'hud-config', settings: { hud_nav_only: want.hud_nav_only } },
+            ]);
+        }
         this._askedShownOn = choice;
-        this._write(changes.map((d) => [{ cmd: d, on: want[d] ? '1' : '0' }, { cmd: d, on: want[d] ? 1 : 0 }]));
+        this._write(pairs);
         this.emit('change');
     }
 
@@ -705,6 +785,8 @@ class WazeClusterControl extends EventEmitter {
         switch (this.renderStatus.hud_state) {
         case 'showing':
             return t('Showing');
+        case 'nav_wait':
+            return t('Waiting for navigation');
         case 'starting':
             return t('Starting…');
         case 'error':
@@ -759,8 +841,10 @@ class WazeClusterControl extends EventEmitter {
         return Math.max(0, Math.min(HUD_SIZE_STEPS, Math.floor(((w || standard) - this._hudMinPct()) / HUD_STEP_PCT)));
     }
 
-    /* The HUD map at a slider position: the render at once, patchd saves it. */
-    setHudSizeStep(step) {
+    /* The HUD map at a slider position: the render at once, patchd saves it.
+     * When opts.liveOnly is true (e.g. active touch drag), updates the running
+     * renderer immediately and debounces the Flash write to patchd. */
+    setHudSizeStep(step, opts) {
         if (!Number.isInteger(step) || step < 0 || step > HUD_SIZE_STEPS || !this.canChangeHudSize() || step === this.hudSizeStep()) {
             return;
         }
@@ -771,7 +855,16 @@ class WazeClusterControl extends EventEmitter {
             this._askedHud = null;
             this.emit('change');
         }, HUD_ASKED_MS);
-        this._write([[{ cmd: 'hud', hud_width_pct: String(pct) }, { cmd: 'hud-size', hud_width_pct: pct }]]);
+        const rcmd = { cmd: 'hud', hud_width_pct: String(pct) };
+        const pcmd = { cmd: 'hud-size', hud_width_pct: pct };
+        if (opts && opts.liveOnly) {
+            if (this.render.connected()) this.render.send(rcmd);
+            this._pendingHudSize = [rcmd, pcmd];
+            this._schedulePersistFlush();
+        } else {
+            this._pendingHudSize = null;
+            this._write([[rcmd, pcmd]]);
+        }
         this.emit('change');
     }
 
@@ -852,6 +945,421 @@ class WazeClusterControl extends EventEmitter {
             const keep = !this.hudKeepShown();
             this._write([[{ cmd: 'hud', hud_keep_shown: keep ? '1' : '0' }, { cmd: 'hud-keep-shown', on: keep ? 1 : 0 }]]);
         }
+    }
+
+    /* ---- G38 HUD map mode, guidance bar, vector lanes & day/night background filter ---- */
+    _hudVal(key) {
+        if (this._loading()) return null;
+        if (this._askedHudCfg && Object.prototype.hasOwnProperty.call(this._askedHudCfg, key)) {
+            return this._askedHudCfg[key];
+        }
+        const rs = this.renderStatus;
+        if (!rs || typeof rs[key] !== 'number') return null;
+        return rs[key];
+    }
+
+    canChangeHudConfig() {
+        return this.canChangeHudSize() && this._hudVal('hud_map_mode') !== null;
+    }
+
+    canChangeClusterCardConfig() {
+        return !this.native() && this.canChooseShownOn() && this.clusterOn() !== false &&
+            ['bottom', 'top'].includes(this.turnCard()) && this._hudVal('turn_card_alpha') !== null;
+    }
+
+    _schedulePersistFlush() {
+        clearTimeout(this._persistFlushTimer);
+        this._persistFlushTimer = setTimeout(() => this.flushPendingPersist(), 350);
+        if (this._persistFlushTimer.unref) this._persistFlushTimer.unref();
+    }
+
+    /* Flush any debounced slider changes to patchd (single Flash write). */
+    flushPendingPersist() {
+        clearTimeout(this._persistFlushTimer);
+        this._persistFlushTimer = null;
+        const pairs = [];
+        if (this._pendingHudSize) {
+            pairs.push(this._pendingHudSize);
+            this._pendingHudSize = null;
+        }
+        if (this._pendingHudCfg) {
+            const patch = this._pendingHudCfg;
+            this._pendingHudCfg = null;
+            const rcmd = { cmd: 'hud' };
+            Object.keys(patch).forEach((k) => { rcmd[k] = String(patch[k]); });
+            pairs.push([rcmd, { cmd: 'hud-config', settings: patch }]);
+        }
+        if (pairs.length) {
+            this._write(pairs);
+        }
+    }
+
+    _setHudConfig(patch, opts) {
+        const keys = Object.keys(patch);
+        const clusterOnly = keys.length > 0 && keys.every((k) => CLUSTER_CARD_KEYS.includes(k));
+        if (clusterOnly ? !this.canChangeClusterCardConfig() : !this.canChangeHudConfig()) return;
+        this._askedHudCfg = Object.assign({}, this._askedHudCfg || {}, patch);
+        clearTimeout(this._askedHudCfgTimer);
+        this._askedHudCfgTimer = setTimeout(() => {
+            this._askedHudCfg = null;
+            this.emit('change');
+        }, HUD_ASKED_MS);
+        const rcmd = { cmd: 'hud' };
+        keys.forEach((k) => { rcmd[k] = String(patch[k]); });
+        if (opts && opts.liveOnly) {
+            if (this.render.connected()) this.render.send(rcmd);
+            this._pendingHudCfg = Object.assign({}, this._pendingHudCfg || {}, patch);
+            this._schedulePersistFlush();
+        } else {
+            if (this._pendingHudCfg) {
+                patch = Object.assign({}, this._pendingHudCfg, patch);
+                this._pendingHudCfg = null;
+                Object.keys(patch).forEach((k) => { rcmd[k] = String(patch[k]); });
+            }
+            this._write([[rcmd, { cmd: 'hud-config', settings: patch }]]);
+        }
+        this.emit('change');
+    }
+
+    hudMapMode() {
+        const v = this._hudVal('hud_map_mode');
+        return v != null && HUD_MAP_MODES[v] ? HUD_MAP_MODES[v] : null;
+    }
+    setHudMapMode(mode) {
+        const idx = HUD_MAP_MODES.indexOf(mode);
+        if (idx >= 0 && this.canChangeHudConfig()) this._setHudConfig({ hud_map_mode: idx });
+    }
+
+    hudTriggerM() { return this._hudVal('hud_trigger_m'); }
+    setHudTriggerM(m) {
+        if (HUD_TRIGGERS.includes(m) && this.canChangeHudConfig()) this._setHudConfig({ hud_trigger_m: m });
+    }
+
+    hudFps() { return this._hudVal('hud_fps'); }
+    setHudFps(fps) {
+        if (HUD_FPS_OPTIONS.includes(fps) && this.canChangeHudConfig()) this._setHudConfig({ hud_fps: fps });
+    }
+
+    hudZoom() { const v = this._hudVal('hud_zoom'); return v === 0 || v === 1 ? v === 1 : null; }
+    toggleHudZoom() { if (this.canChangeHudConfig()) this._setHudConfig({ hud_zoom: this.hudZoom() ? 0 : 1 }); }
+
+    hudCard() { const v = this._hudVal('hud_card'); return v === 0 || v === 1 ? v === 1 : null; }
+    toggleHudCard() { if (this.canChangeHudConfig()) this._setHudConfig({ hud_card: this.hudCard() ? 0 : 1 }); }
+
+    hudShowArrow() { const v = this._hudVal('hud_show_arrow'); return v === 0 || v === 1 ? v === 1 : null; }
+    toggleHudShowArrow() {
+        if (!this.canChangeHudConfig()) return;
+        const next = this.hudShowArrow() ? 0 : 1;
+        this._setHudConfig(next ? { hud_card: 1, hud_show_arrow: 1 } : { hud_show_arrow: 0 });
+    }
+
+    hudShowRoad() { const v = this._hudVal('hud_show_road'); return v === 0 || v === 1 ? v === 1 : null; }
+    toggleHudShowRoad() {
+        if (!this.canChangeHudConfig()) return;
+        const next = this.hudShowRoad() ? 0 : 1;
+        this._setHudConfig(next ? { hud_card: 1, hud_show_road: 1 } : { hud_show_road: 0 });
+    }
+
+    hudShowEta() { const v = this._hudVal('hud_show_eta'); return v === 0 || v === 1 ? v === 1 : null; }
+    toggleHudShowEta() {
+        if (!this.canChangeHudConfig()) return;
+        const next = this.hudShowEta() ? 0 : 1;
+        this._setHudConfig(next ? { hud_card: 1, hud_show_eta: 1 } : { hud_show_eta: 0 });
+    }
+
+    hudShowLanes() { const v = this._hudVal('hud_show_lanes'); return v === 0 || v === 1 ? v === 1 : null; }
+    toggleHudShowLanes() {
+        if (!this.canChangeHudConfig()) return;
+        const next = this.hudShowLanes() ? 0 : 1;
+        this._setHudConfig(next ? { hud_card: 1, hud_show_lanes: 1 } : { hud_show_lanes: 0 });
+    }
+
+    hudLanesAnchor() {
+        const v = this._hudVal('hud_lanes_anchor');
+        if (v === 1) return 'top_left';
+        if (v === 0) return 'bottom_right';
+        return null;
+    }
+    setHudLanesAnchor(mode) {
+        if (!this.canChangeHudConfig()) return;
+        const val = mode === 'top_left' ? 1 : 0;
+        /* Reset fine-tune offset on 1-tap switch so it snaps cleanly to the chosen corner */
+        this._setHudConfig({ hud_card: 1, hud_show_lanes: 1, hud_lanes_anchor: val, hud_speed_arrow_x: 0, hud_speed_arrow_y: 0 });
+    }
+
+    hudCardPreset() {
+        const on = this.hudCard();
+        if (on === null) return null;
+        if (!on) return 'off';
+        const a = this.hudShowArrow() !== false;
+        const r = this.hudShowRoad() !== false;
+        const e = this.hudShowEta() !== false;
+        if (a && r && e) return 'full';
+        if (!a && !r && e) return 'oem_plus';
+        if (!a && r && e) return 'road_eta';
+        if (!a && !r && !e) return 'off';
+        return 'custom';
+    }
+
+    setHudCardPreset(preset) {
+        if (!this.canChangeHudConfig()) return;
+        if (preset === 'full') this._setHudConfig({ hud_card: 1, hud_show_arrow: 1, hud_show_road: 1, hud_show_eta: 1, hud_show_lanes: 1 });
+        else if (preset === 'oem_plus') this._setHudConfig({ hud_card: 1, hud_show_arrow: 0, hud_show_road: 0, hud_show_eta: 1, hud_show_lanes: 0 });
+        else if (preset === 'road_eta') this._setHudConfig({ hud_card: 1, hud_show_arrow: 0, hud_show_road: 1, hud_show_eta: 1, hud_show_lanes: 1 });
+        else if (preset === 'off') this._setHudConfig({ hud_card: 0 });
+    }
+
+    hudCardPlate() { const v = this._hudVal('hud_card_plate'); return v === 0 || v === 1 ? v === 1 : null; }
+    toggleHudCardPlate() { if (this.canChangeHudConfig()) this._setHudConfig({ hud_card_plate: this.hudCardPlate() ? 0 : 1 }); }
+
+    hudCardSwap() { const v = this._hudVal('hud_card_swap'); return v === 0 || v === 1 ? v === 1 : null; }
+    toggleHudCardSwap() { if (this.canChangeHudConfig()) this._setHudConfig({ hud_card_swap: this.hudCardSwap() ? 0 : 1 }); }
+
+    hudBgMode() {
+        const v = this._hudVal('hud_bg_mode');
+        return v != null && HUD_BG_MODES[v] ? HUD_BG_MODES[v] : null;
+    }
+    setHudBgMode(mode) {
+        const idx = HUD_BG_MODES.indexOf(mode);
+        if (idx >= 0 && this.canChangeHudConfig()) this._setHudConfig({ hud_bg_mode: idx });
+    }
+
+    hudSliderStep(key) {
+        const spec = HUD_SLIDERS[key];
+        const v = this._hudVal(key);
+        if (!spec || v === null) return null;
+        return Math.max(0, Math.min(Math.round((spec.max - spec.min) / spec.step), Math.round((v - spec.min) / spec.step)));
+    }
+    setHudSliderStep(key, step, opts) {
+        const spec = HUD_SLIDERS[key];
+        const clusterOnly = CLUSTER_CARD_KEYS.includes(key);
+        if (!spec || !Number.isInteger(step) || (clusterOnly ? !this.canChangeClusterCardConfig() : !this.canChangeHudConfig())) return;
+        const val = Math.max(spec.min, Math.min(spec.max, spec.min + step * spec.step));
+        const patch = { [key]: val };
+        if (/^hud_bg_/.test(key) && this._hudVal('hud_bg_mode') === 1) {
+            patch.hud_bg_mode = 2;
+        }
+        this._setHudConfig(patch, opts);
+        if (clusterOnly) this.showTurnCardExample(true);
+    }
+    hudSliderValue(key) { return this._hudVal(key); }
+
+    _formatOffsetText(at) {
+        if (!at) return t('Position: {0}', '—');
+        const [x, y] = at;
+        if (!x && !y) return t('Position: {0}', t('Centre'));
+        const h = x > 0 ? t('{0} px right', x) : x < 0 ? t('{0} px left', -x) : '';
+        const v = y > 0 ? t('{0} px down', y) : y < 0 ? t('{0} px up', -y) : '';
+        return t('Position: {0}', h && v ? t('{0}, {1}', h, v) : h || v);
+    }
+
+    hudCardOffset() {
+        const x = this._hudVal('hud_card_x'), y = this._hudVal('hud_card_y');
+        return x !== null && y !== null ? [x, y] : null;
+    }
+    hudCardPositionText() { return this._formatOffsetText(this.hudCardOffset()); }
+    moveHudCard(dir) {
+        const d = MOVES[dir], at = this.hudCardOffset();
+        if (!d || !at || !this.canChangeHudConfig()) return;
+        const nx = Math.max(-400, Math.min(400, at[0] + d[0] * HUD_MOVE_PX));
+        const ny = Math.max(-240, Math.min(480, at[1] + d[1] * HUD_MOVE_PX));
+        this._setHudConfig({ hud_card_x: nx, hud_card_y: ny });
+    }
+    centreHudCard() {
+        if (this.canChangeHudConfig()) this._setHudConfig({ hud_card_x: 0, hud_card_y: 0 });
+    }
+
+    hudArrowOffset() {
+        const x = this._hudVal('hud_arrow_x'), y = this._hudVal('hud_arrow_y');
+        return x !== null && y !== null ? [x, y] : null;
+    }
+    hudArrowPositionText() { return this._formatOffsetText(this.hudArrowOffset()); }
+    moveHudArrow(dir) {
+        const d = MOVES[dir], at = this.hudArrowOffset();
+        if (!d || !at || !this.canChangeHudConfig()) return;
+        const nx = Math.max(-400, Math.min(560, at[0] + d[0] * HUD_MOVE_PX));
+        const ny = Math.max(-240, Math.min(480, at[1] + d[1] * HUD_MOVE_PX));
+        this._setHudConfig({ hud_arrow_x: nx, hud_arrow_y: ny });
+    }
+    centreHudArrow() {
+        if (this.canChangeHudConfig()) this._setHudConfig({ hud_arrow_x: 0, hud_arrow_y: 0 });
+    }
+
+    hudRoadOffset() {
+        const x = this._hudVal('hud_road_x'), y = this._hudVal('hud_road_y');
+        return x !== null && y !== null ? [x, y] : null;
+    }
+    hudRoadPositionText() { return this._formatOffsetText(this.hudRoadOffset()); }
+    moveHudRoad(dir) {
+        const d = MOVES[dir], at = this.hudRoadOffset();
+        if (!d || !at || !this.canChangeHudConfig()) return;
+        const nx = Math.max(-480, Math.min(480, at[0] + d[0] * HUD_MOVE_PX));
+        const ny = Math.max(-240, Math.min(480, at[1] + d[1] * HUD_MOVE_PX));
+        this._setHudConfig({ hud_road_x: nx, hud_road_y: ny });
+    }
+    centreHudRoad() {
+        if (this.canChangeHudConfig()) this._setHudConfig({ hud_road_x: 0, hud_road_y: 0 });
+    }
+
+    hudEtaOffset() {
+        const x = this._hudVal('hud_eta_x'), y = this._hudVal('hud_eta_y');
+        return x !== null && y !== null ? [x, y] : null;
+    }
+    hudEtaPositionText() { return this._formatOffsetText(this.hudEtaOffset()); }
+    moveHudEta(dir) {
+        const d = MOVES[dir], at = this.hudEtaOffset();
+        if (!d || !at || !this.canChangeHudConfig()) return;
+        const nx = Math.max(-640, Math.min(480, at[0] + d[0] * HUD_MOVE_PX));
+        const ny = Math.max(-240, Math.min(480, at[1] + d[1] * HUD_MOVE_PX));
+        this._setHudConfig({ hud_eta_x: nx, hud_eta_y: ny });
+    }
+    centreHudEta() {
+        if (this.canChangeHudConfig()) this._setHudConfig({ hud_eta_x: 0, hud_eta_y: 0 });
+    }
+
+    hudLanesOffset() {
+        const x = this._hudVal('hud_speed_arrow_x'), y = this._hudVal('hud_speed_arrow_y');
+        return x !== null && y !== null ? [x, y] : null;
+    }
+    hudLanesPositionText() { return this._formatOffsetText(this.hudLanesOffset()); }
+    moveHudLanes(dir) {
+        const d = MOVES[dir], at = this.hudLanesOffset();
+        if (!d || !at || !this.canChangeHudConfig()) return;
+        const nx = Math.max(-400, Math.min(400, at[0] + d[0] * HUD_MOVE_PX));
+        const ny = Math.max(-420, Math.min(420, at[1] + d[1] * HUD_MOVE_PX));
+        this._setHudConfig({ hud_speed_arrow_x: nx, hud_speed_arrow_y: ny });
+    }
+    centreHudLanes() {
+        if (this.canChangeHudConfig()) this._setHudConfig({ hud_speed_arrow_x: 0, hud_speed_arrow_y: 0 });
+    }
+
+    /* One-tap apply of the user's tuned G38 HUD preset (helpful on in-place upgrades over old map.state.conf). */
+    applyPresetDefaults() {
+        if (!this.canChangeHudConfig()) return;
+        if (this.canChooseShownOn()) this.showOn('both');
+        if (this.canChangeHudSize()) {
+            const pct = 65;
+            this.render.send({ cmd: 'hud', hud_width_pct: String(pct), hud_x: '230', hud_y: '0' });
+            const w = this._writeTarget();
+            if (w) {
+                this.patch.send(Object.assign({ cmd: 'hud-size', hud_width_pct: pct }, w));
+                this.patch.send(Object.assign({ cmd: 'hud-pos', hud_x: 230, hud_y: 0 }, w));
+            }
+        }
+        this._setHudConfig(Object.assign({}, HUD_ONLY_DEFAULTS, CLUSTER_CARD_DEFAULTS, { hud_nav_only: 0 }));
+    }
+
+    hudArrowColor() { return this._hudVal('hud_arrow_col'); }
+    setHudArrowColor(id) {
+        if (Number.isInteger(id) && id >= 0 && id < CARD_COLORS.length && this.canChangeHudConfig()) {
+            this._setHudConfig({ hud_arrow_col: id });
+        }
+    }
+    hudTextColor() { return this._hudVal('hud_text_col'); }
+    setHudTextColor(id) {
+        if (Number.isInteger(id) && id >= 0 && id < CARD_COLORS.length && this.canChangeHudConfig()) {
+            this._setHudConfig({ hud_text_col: id });
+        }
+    }
+
+    hudSpeedArrow() { const v = this._hudVal('hud_speed_arrow'); return v === 0 || v === 1 ? v === 1 : null; }
+    toggleHudSpeedArrow() {
+        if (this.canChangeHudConfig()) this._setHudConfig({ hud_speed_arrow: this.hudSpeedArrow() ? 0 : 1 });
+    }
+    hudSpeedArrowOffset() {
+        const x = this._hudVal('hud_speed_arrow_x'), y = this._hudVal('hud_speed_arrow_y');
+        return x !== null && y !== null ? [x, y] : null;
+    }
+    hudSpeedArrowPositionText() { return this._formatOffsetText(this.hudSpeedArrowOffset()); }
+    moveHudSpeedArrow(dir) {
+        const d = MOVES[dir], at = this.hudSpeedArrowOffset();
+        if (!d || !at || !this.canChangeHudConfig()) return;
+        const nx = Math.max(-400, Math.min(400, at[0] + d[0] * HUD_MOVE_PX));
+        const ny = Math.max(-420, Math.min(240, at[1] + d[1] * HUD_MOVE_PX));
+        this._setHudConfig({ hud_speed_arrow_x: nx, hud_speed_arrow_y: ny });
+    }
+    centreHudSpeedArrow() {
+        if (this.canChangeHudConfig()) this._setHudConfig({ hud_speed_arrow_x: 0, hud_speed_arrow_y: 0 });
+    }
+
+    turnCardAlpha() { return this._hudVal('turn_card_alpha'); }
+    turnCardAlphaStep() { return this.hudSliderStep('turn_card_alpha'); }
+    setTurnCardAlphaStep(step, opts) { this.setHudSliderStep('turn_card_alpha', step, opts); }
+
+    turnCardArrowColor() { return this._hudVal('turn_card_arrow_col'); }
+    setTurnCardArrowColor(id) {
+        if (Number.isInteger(id) && id >= 0 && id < CARD_COLORS.length && this.canChangeClusterCardConfig()) {
+            this._setHudConfig({ turn_card_arrow_col: id });
+            this.showTurnCardExample(true);
+        }
+    }
+    turnCardTextColor() { return this._hudVal('turn_card_text_col'); }
+    setTurnCardTextColor(id) {
+        if (Number.isInteger(id) && id >= 0 && id < CARD_COLORS.length && this.canChangeClusterCardConfig()) {
+            this._setHudConfig({ turn_card_text_col: id });
+            this.showTurnCardExample(true);
+        }
+    }
+
+    turnCardTopOffset() {
+        const x = this._hudVal('turn_card_top_x'), y = this._hudVal('turn_card_top_y');
+        return x !== null && y !== null ? [x, y] : null;
+    }
+    turnCardTopPositionText() { return this._formatOffsetText(this.turnCardTopOffset()); }
+    moveTurnCardTop(dir) {
+        const d = MOVES[dir], at = this.turnCardTopOffset();
+        if (!d || !at || !this.canChangeClusterCardConfig()) return;
+        const nx = Math.max(-320, Math.min(320, at[0] + d[0] * HUD_MOVE_PX));
+        const ny = Math.max(-160, Math.min(240, at[1] + d[1] * HUD_MOVE_PX));
+        this._setHudConfig({ turn_card_top_x: nx, turn_card_top_y: ny });
+        this.showTurnCardExample(true);
+    }
+    centreTurnCardTop() {
+        if (!this.canChangeClusterCardConfig()) return;
+        this._setHudConfig({ turn_card_top_x: 0, turn_card_top_y: 0 });
+        this.showTurnCardExample(true);
+    }
+
+    turnCardBotOffset() {
+        const x = this._hudVal('turn_card_bot_x'), y = this._hudVal('turn_card_bot_y');
+        return x !== null && y !== null ? [x, y] : null;
+    }
+    turnCardBotPositionText() { return this._formatOffsetText(this.turnCardBotOffset()); }
+    moveTurnCardBot(dir) {
+        const d = MOVES[dir], at = this.turnCardBotOffset();
+        if (!d || !at || !this.canChangeClusterCardConfig()) return;
+        const nx = Math.max(-320, Math.min(320, at[0] + d[0] * HUD_MOVE_PX));
+        const ny = Math.max(-240, Math.min(160, at[1] + d[1] * HUD_MOVE_PX));
+        this._setHudConfig({ turn_card_bot_x: nx, turn_card_bot_y: ny });
+        this.showTurnCardExample(true);
+    }
+    centreTurnCardBot() {
+        if (!this.canChangeClusterCardConfig()) return;
+        this._setHudConfig({ turn_card_bot_x: 0, turn_card_bot_y: 0 });
+        this.showTurnCardExample(true);
+    }
+
+    hudPreviewActive() {
+        return !!(this.renderStatus && this.renderStatus.hud_preview === 1);
+    }
+    toggleHudPreview() {
+        if (!this.canChangeHudConfig()) return;
+        const next = !this.hudPreviewActive();
+        const msg = { cmd: 'hud_preview', on: next ? '1' : '0' };
+        if (next) {
+            msg.distance = '250 m';
+            msg.road = t('Example street');
+            msg.arrival = '14:25';
+            msg.remaining = '18 分钟';
+            msg.rem_dist = '12.6 km';
+            msg.lanes = 'LU|L|S*|S*|R';
+        }
+        this.render.send(msg);
+    }
+
+    resetHudDefaults() {
+        if (!this.canChangeHudConfig()) return;
+        this._setHudConfig(Object.assign({}, HUD_ONLY_DEFAULTS));
     }
 
     hudPositionText() {
@@ -1069,13 +1577,20 @@ class WazeClusterControl extends EventEmitter {
     }
 
     /* An example manoeuvre on the card for TURN_CARD_EXAMPLE_MS, to see
-     * where it lands on the cluster. */
+     * where it lands on the cluster (includes arrival + remaining time/dist). */
     showTurnCardExample(ifIdle = false) {
         if (!this.canShowTurnCardExample()) {
             return;
         }
-        const example = { cmd: 'maneuver', kind: 'left', distance: '200 m',
-            road: t('Example street') };
+        const example = {
+            cmd: 'maneuver',
+            kind: 'left',
+            distance: '200 m',
+            road: t('Example street'),
+            arrival: '14:25',
+            remaining: '18 分钟',
+            rem_dist: '12.6 km'
+        };
         if (ifIdle) example.if_idle = 1;
         this.render.send(example);
         clearTimeout(this._turnCardExample);
@@ -1170,13 +1685,14 @@ class WazeClusterControl extends EventEmitter {
         return !!(rs && rs.guide_disabled === 1);
     }
 
-    /* Flips the turn box's setting; the render's next status shows it.
-     * Nothing while it is unavailable. */
+    canToggleGuidance() {
+        return this.hideGuidance() !== null && !this.guidanceUnavailable() && this.clusterOn() !== false;
+    }
+
     toggleGuidance() {
-        const hide = this.hideGuidance();
-        if (hide !== null && !this.guidanceUnavailable()) {
-            this.render.send({ cmd: 'guide', hide: hide ? 0 : 1 });
-        }
+        if (!this.canToggleGuidance()) return false;
+        this.render.send({ cmd: 'guide', hide: this.hideGuidance() ? 0 : 1 });
+        return true;
     }
 
     /* ---- Android Auto ---- */
@@ -1543,6 +2059,7 @@ class WazeClusterControl extends EventEmitter {
 
     /* No status from patchd: no patch known in effect, no turn card asked for. */
     _forget() {
+        this.captureState = { state: 'unavailable' };
         this.ownSettings = null;    /* unknown */
         this._inFlight = 0;         /* map settings sent and not yet answered */
         this.patchStatus = null;     /* the patch daemon's last status while connected */
@@ -1610,6 +2127,13 @@ class WazeClusterControl extends EventEmitter {
             if (this._askedPos && msg.hud_x === this._askedPos[0] && msg.hud_y === this._askedPos[1]) {
                 this._askedPos = null;
             }
+            if (this._askedHudCfg) {
+                const match = Object.keys(this._askedHudCfg).every((k) => msg[k] === this._askedHudCfg[k]);
+                if (match) {
+                    clearTimeout(this._askedHudCfgTimer);
+                    this._askedHudCfg = null;
+                }
+            }
             this._applyStored();
             this._storedShown();
             this.emit('change');
@@ -1630,7 +2154,7 @@ class WazeClusterControl extends EventEmitter {
             this._noteAaAsked(msg);
             this._wake();
             this.emit('change');
-        } else if (/^(cluster|hud|hud-size|hud-pos|hud-keep-shown)-reply$/.test(msg.ev)) {
+        } else if (/^(cluster|hud|hud-size|hud-pos|hud-keep-shown|hud-config)-reply$/.test(msg.ev)) {
             if (!msg.ok) {
                 this._log.info(`patchd did not save the setting: ${msg.reason || 'refused'}`);
             }
@@ -1683,5 +2207,6 @@ class WazeClusterControl extends EventEmitter {
 module.exports = {
     WazeClusterControl, LineSocket,
     RENDER_PATH, PATCH_PATH, PENDING_PATH, AA_PENDING_PATH, BOOT_ID_PATH,
-    SIZE, RESTART_FAILED, SHOWN_ON, SHOWN_ON_ID8, HUD_SIZE_STEPS, MAP_COLOURS, TURN_CARD_MODES, renderCommands
+    SIZE, RESTART_FAILED, SHOWN_ON, SHOWN_ON_ID8, HUD_SIZE_STEPS, MAP_COLOURS, TURN_CARD_MODES,
+    HUD_MAP_MODES, HUD_TRIGGERS, HUD_FPS_OPTIONS, HUD_BG_MODES, HUD_SLIDERS, HUD_DEFAULTS, CARD_COLORS, renderCommands
 };

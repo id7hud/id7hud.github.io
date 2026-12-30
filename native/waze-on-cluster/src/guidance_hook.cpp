@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "guidance_hook.h"
 
+#include <cstdlib>
 #include <cstring>
 
+#include "log.h"
 #include "route_box.h"
 
 namespace woc {
@@ -56,11 +58,32 @@ enum {
 
 const uint16_t kHasType = 1, kHasRoad = 2, kHasDescription = 4, kHasDistanceText = 16, kHasUnits = 32, kHasSide = 64,
                kHasExitAngle = 256;
-const uint16_t kUpdateState = 1, kUpdateDistanceText = 8, kUpdateUnits = 16, kUpdateList = 128;
+const uint16_t kUpdateState = 1, kUpdateDistance = 4, kUpdateDistanceText = 8, kUpdateUnits = 16, kUpdateList = 128;
 
 }  // namespace
 
-bool decode_hook(const uint8_t *p, size_t n, int *kind, CarPlayUpdate *u, CarPlayManeuver *m, SomeipCall *c)
+static std::string to_hex(const uint8_t *d, size_t n)
+{
+    static const char kHex[] = "0123456789abcdef";
+    std::string out;
+    out.reserve(n * 2);
+    for (size_t i = 0; i < n; i++) {
+        out.push_back(kHex[d[i] >> 4]);
+        out.push_back(kHex[d[i] & 15]);
+    }
+    return out;
+}
+
+static char angle_to_dir(int16_t a)
+{
+    if (a <= -150 || a >= 150) return 'U';
+    if (a <= -30) return 'L';
+    if (a >= 30) return 'R';
+    return 'S';
+}
+
+bool decode_hook(const uint8_t *p, size_t n, int *kind, CarPlayUpdate *u, CarPlayManeuver *m, SomeipCall *c,
+                 CarPlayLaneRaw *l, CarPlayUpdateTail *t)
 {
     *kind = 0;
     if (!p || n < 8 || std::memcmp(p, "WOCG", 4) != 0 || p[4] != 1 || p[6] || p[7])
@@ -116,11 +139,116 @@ bool decode_hook(const uint8_t *p, size_t n, int *kind, CarPlayUpdate *u, CarPla
             return false;
         v.payload.assign(p + r.at, p + n);
         *c = v;
+    } else if (k == kHookCarPlayLaneRaw) {
+        CarPlayLaneRaw v;
+        const uint16_t hlen = r.u16();
+        if (hlen > 256 || !r.take(hlen))
+            return false;
+        v.head.assign(p + r.at, p + r.at + hlen);
+        r.at += hlen;
+        v.arr_off = r.u16();
+        v.arr_count = r.u16();
+        const uint16_t alen = r.u16();
+        if (alen > 1024 || !r.take(alen))
+            return false;
+        v.arr.assign(p + r.at, p + r.at + alen);
+        r.at += alen;
+        const uint8_t nsub = r.u8();
+        if (nsub > 12)
+            return false;
+        for (uint8_t i = 0; i < nsub && !r.bad; i++) {
+            CarPlayLaneSub sub;
+            sub.off = r.u16();
+            const uint8_t na = r.u8();
+            if (na > 8)
+                return false;
+            for (uint8_t j = 0; j < na && !r.bad; j++)
+                sub.angles.push_back((int16_t)r.u16());
+            v.subs.push_back(sub);
+        }
+        if (r.bad || r.at != n)
+            return false;
+        if (l) *l = v;
+    } else if (k == kHookCarPlayUpdateTail) {
+        CarPlayUpdateTail v;
+        const size_t rem = n - r.at;
+        if (rem == 0 || rem > 128)
+            return false;
+        v.bytes.assign(p + r.at, p + n);
+        if (t) *t = v;
     } else {
         return false;
     }
     *kind = k;
     return true;
+}
+
+std::string decode_carplay_lanes(const CarPlayLaneRaw &raw)
+{
+    if (raw.subs.empty() || raw.arr.empty())
+        return std::string();
+    const size_t n = raw.subs.size() > 7 ? 7 : raw.subs.size();
+    /* Determine per-lane element stride from spacing of nested angle arrays. */
+    size_t stride = 0;
+    if (n >= 2 && raw.subs[1].off > raw.subs[0].off) {
+        stride = (size_t)(raw.subs[1].off - raw.subs[0].off);
+    } else if (raw.arr_count >= 1 && raw.arr.size() >= raw.arr_count) {
+        stride = raw.arr.size() / raw.arr_count;
+    }
+    if (stride < 16 || stride > 128)
+        stride = 32;
+
+    std::string spec;
+    for (size_t i = 0; i < n; i++) {
+        const CarPlayLaneSub &sub = raw.subs[i];
+        std::string dirs;
+        for (int16_t ang : sub.angles) {
+            const char d = angle_to_dir(ang);
+            if (dirs.find(d) == std::string::npos)
+                dirs.push_back(d);
+        }
+        if (dirs.empty())
+            continue;
+        /* Inspect the lane struct bytes following the (count, ptr) angle pair
+         * for Cinemo's iAP2 LaneStatus (has_status=1, status=0/1/2) or
+         * LaneAngleHighlight (has_hl=1, int16 angle matching one of sub.angles). */
+        bool recommended = false;
+        bool decided = false;
+        const size_t after = (size_t)sub.off + 16;
+        const size_t end = (i + 1 < n && raw.subs[i + 1].off > after)
+                               ? (size_t)raw.subs[i + 1].off
+                               : std::min(raw.arr.size(), (size_t)sub.off + stride);
+        for (size_t o = after; o + 2 <= end; o += 2) {
+            const uint8_t fl = raw.arr[o];
+            const uint8_t val = raw.arr[o + 1];
+            /* Check for (has_angle_highlight=1, pad, int16 angle) matching a lane angle */
+            if (fl == 1 && o + 4 <= end) {
+                const int16_t hl = (int16_t)(raw.arr[o + 2] | (raw.arr[o + 3] << 8));
+                bool matches_ang = false;
+                for (int16_t ang : sub.angles)
+                    if (ang == hl) matches_ang = true;
+                if (matches_ang && (raw.arr[o + 1] == 0)) {
+                    recommended = true;
+                    decided = true;
+                }
+            }
+            /* Check for Cinemo (has_status=1, status in 0..2) pair */
+            if (fl == 1 && val <= 2) {
+                if (val == 1 || val == 2) {
+                    recommended = true;
+                    decided = true;
+                } else if (!decided && val == 0) {
+                    recommended = false;
+                }
+            }
+        }
+        if (!spec.empty())
+            spec.push_back('|');
+        spec += dirs;
+        if (recommended)
+            spec.push_back('*');
+    }
+    return spec;
 }
 
 std::string carplay_distance(const std::string &text, uint8_t units)
@@ -200,20 +328,73 @@ bool PhoneGuidance::on_datagram(const uint8_t *p, size_t n, int pid, int64_t now
     CarPlayUpdate u;
     CarPlayManeuver m;
     SomeipCall c;
-    if (!decode_hook(p, n, &kind, &u, &m, &c))
+    CarPlayLaneRaw l;
+    CarPlayUpdateTail t;
+    if (!decode_hook(p, n, &kind, &u, &m, &c, &l, &t))
         return false;
+    if (kind == kHookCarPlayLaneRaw) {
+        State &s = src_[CarPlay];
+        s.pid = pid;
+        s.at = now;
+        const std::string decoded = decode_carplay_lanes(l);
+        if (decoded != carplay_lanes_) {
+            carplay_lanes_ = decoded;
+            carplay_lanes_at_ = now;
+            rebuild_carplay();
+        } else if (!decoded.empty()) {
+            carplay_lanes_at_ = now;
+        }
+        /* Rate-limited diagnostic dump so we can verify exact CarPlay lane
+         * struct offsets on any Cinemo build without spamming the log. */
+        const std::string sig = to_hex(l.head.data(), std::min<size_t>(l.head.size(), 48)) + "|" + decoded;
+        if (lane_logs_ < 30 && sig != last_lane_hex_ && (now - last_lane_log_ms_ >= 2000 || lane_logs_ < 3)) {
+            last_lane_hex_ = sig;
+            last_lane_log_ms_ = now;
+            lane_logs_++;
+            std::string ang_summary;
+            for (size_t i = 0; i < l.subs.size(); i++) {
+                if (i) ang_summary += "; ";
+                ang_summary += "@" + std::to_string(l.subs[i].off) + "[";
+                for (size_t j = 0; j < l.subs[i].angles.size(); j++) {
+                    if (j) ang_summary += ",";
+                    ang_summary += std::to_string(l.subs[i].angles[j]);
+                }
+                ang_summary += "]";
+            }
+            log_info("guidance: CarPlay lane_raw #%u head(%zu)=%s arr_off=0x%x cnt=%u arr(%zu)=%s subs(%zu)=%s -> \"%s\"",
+                     lane_logs_, l.head.size(), to_hex(l.head.data(), std::min<size_t>(l.head.size(), 64)).c_str(),
+                     (unsigned)l.arr_off, (unsigned)l.arr_count, l.arr.size(),
+                     to_hex(l.arr.data(), std::min<size_t>(l.arr.size(), 128)).c_str(),
+                     l.subs.size(), ang_summary.c_str(), decoded.c_str());
+        }
+        return true;
+    }
+    if (kind == kHookCarPlayUpdateTail) {
+        const std::string th = to_hex(t.bytes.data(), t.bytes.size());
+        if (tail_logs_ < 15 && th != last_tail_hex_) {
+            last_tail_hex_ = th;
+            tail_logs_++;
+            log_info("guidance: CarPlay update_tail #%u (%zu B): %s", tail_logs_, t.bytes.size(), th.c_str());
+        }
+        return true;
+    }
     if (kind == kHookCarPlayUpdate || kind == kHookCarPlayManeuver) {
         State &s = src_[CarPlay];
         if (s.pid != pid) {   /* another carplay: nothing of the last one's */
             maneuvers_.clear();
             update_ = CarPlayUpdate();
+            carplay_lanes_.clear();
+            carplay_lanes_at_ = 0;
         }
         s.pid = pid;
         s.at = now;
         if (kind == kHookCarPlayUpdate) {
             /* fields an update leaves out keep their last value */
+            const uint16_t prev_front = update_.list.empty() ? 0xFFFFu : update_.list.front();
             if (u.fields & kUpdateState)
                 update_.state = u.state;
+            if (u.fields & kUpdateDistance)
+                update_.distance = u.distance;
             if (u.fields & kUpdateDistanceText)
                 update_.distance_text = u.distance_text;
             if (u.fields & kUpdateUnits)
@@ -221,8 +402,14 @@ bool PhoneGuidance::on_datagram(const uint8_t *p, size_t n, int pid, int64_t now
             if (u.fields & kUpdateList)
                 update_.list = u.list;
             update_.fields |= u.fields;
-            if (update_.state == 0 || update_.state == 2)   /* no route, or arrived */
+            if (update_.state == 0 || update_.state == 2) {   /* no route, or arrived */
                 maneuvers_.clear();
+                carplay_lanes_.clear();
+            } else if (!update_.list.empty() && update_.list.front() != prev_front &&
+                       (now - carplay_lanes_at_ > 1500)) {
+                /* Cleared when advancing to a new manoeuvre unless freshly updated */
+                carplay_lanes_.clear();
+            }
         } else if (maneuvers_.size() < kMaxManeuvers || maneuvers_.count(m.index)) {
             maneuvers_[m.index] = m;
         }
@@ -231,6 +418,8 @@ bool PhoneGuidance::on_datagram(const uint8_t *p, size_t n, int pid, int64_t now
         return true;
     }
     State &s = src_[AndroidAuto];
+    if (s.pid != pid)
+        s = State();
     s.pid = pid;
     s.at = now;
     if (c.method == 9) {   /* setGuidanceState: u32 the state (0 inactive), u32 the provider */
@@ -264,10 +453,17 @@ void PhoneGuidance::rebuild_carplay()
         if (it == maneuvers_.end())
             break;   /* not described yet: the list ends before it */
         Maneuver m = carplay_maneuver(it->second);
-        if (i == 0)
+        if (i == 0) {
             m.distance = (update_.fields & kUpdateDistanceText)
                              ? carplay_distance(update_.distance_text, (update_.fields & kUpdateUnits) ? update_.units : 0xFF)
                              : std::string();
+            if (update_.fields & kUpdateDistance)
+                m.distance_m = (int)update_.distance;
+            else
+                m.distance_m = parse_distance_metres(m.distance);
+            if (!carplay_lanes_.empty())
+                m.lanes = carplay_lanes_;
+        }
         s.list.push_back(m);
     }
 }

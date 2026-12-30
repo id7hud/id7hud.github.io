@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BMW G38 ID7 HUD 导航投屏 · MGU Store 在线源</title>
+<style>
+  :root { --bg:#050a14; --card:#0d1729; --bd:#1e3454; --aqua:#66e5fa; --ink:#eef5ff; --muted:#91abc9; }
+  * { box-sizing:border-box; }
+  body { margin:0; padding:24px 16px; background:radial-gradient(circle at 50% -10%, #122645, var(--bg) 60%); color:var(--ink); font-family:"Microsoft YaHei UI","Segoe UI",system-ui,sans-serif; line-height:1.65; }
+  .wrap { max-width:820px; margin:0 auto; }
+  .hero { background:linear-gradient(135deg,#0f1e36,#091220); border:1px solid var(--bd); border-radius:16px; padding:24px; margin-bottom:18px; }
+  h1 { margin:0 0 8px; font-size:24px; }
+  .sub { color:var(--muted); margin:0 0 14px; font-size:14px; }
+  .badge { display:inline-block; font-size:12px; padding:3px 10px; border-radius:999px; background:#143657; color:var(--aqua); border:1px solid #266091; margin-right:6px; }
+  .card { background:var(--card); border:1px solid var(--bd); border-radius:14px; padding:20px; margin-bottom:16px; }
+  h2 { margin:0 0 10px; font-size:17px; color:var(--aqua); }
+  code.url { display:block; background:#060c17; border:1px solid #244066; border-radius:8px; padding:10px 12px; color:#8ef0ff; font-family:Consolas,monospace; font-size:13px; word-break:break-all; margin:8px 0; }
+  ul { margin:8px 0 0 18px; padding:0; color:#d4e4f7; }
+  li { margin-bottom:6px; }
+  a { color:var(--aqua); text-decoration:none; }
+  a:hover { text-decoration:underline; }
+  .foot { color:var(--muted); font-size:12px; text-align:center; margin-top:20px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="hero">
+    <h1>BMW ID7 (G38) HUD &amp; 仪表导航投屏</h1>
+    <p class="sub">基于 <a href="https://github.com/robertnisipeanu/idrive-apps">robertnisipeanu/idrive-apps</a> 开源版修改 · 小白学摄影：370276346</p>
+    <span class="badge">waze-on-cluster v0.22.32</span>
+    <span class="badge">App v0.12.43</span>
+    <span class="badge">cluster-render v0.11.6</span>
+    <span class="badge">mgu-inputgate v1.3.1</span>
+    <span class="badge">GPL-3.0-or-later</span>
+  </div>
+
+  <div class="card">
+    <h2>在车机 MGU Store 添加在线源</h2>
+    <p>打开宝马车机 <strong>MGU Store → 源（Sources）→ 添加源（Add source）</strong>，任选以下地址之一输入：</p>
+    <div><strong>方式 1 · GitHub Pages 静态源（推荐）：</strong></div>
+    <code class="url">yuanfangdejia333.github.io/bmw-id7-hud-maps/catalog.json</code>
+    <div><strong>方式 2 · GitHub 仓库 Release 源（需已发布 catalog Release）：</strong></div>
+    <code class="url">yuanfangdejia333/bmw-id7-hud-maps</code>
+  </div>
+
+  <div class="card">
+    <h2>核心亮点</h2>
+    <ul>
+      <li>日夜通用真黑（Y=0）HUD 去背景与四边独立半透明渐隐羽化，支持左/右侧裁切避让 5AU</li>
+      <li>支持全屏常驻 / 接近路口弹出大地图 / 仅导航时投屏 HUD，以及 10–30 fps 帧率可调</li>
+      <li>独立 HUD 导航指引条（箭头、数字/单位分色路名、到达时间 + 剩余距离/时间）与协议驱动矢量车道指引（支持左上角/右下角一键切换）</li>
+      <li>60fps Studio 中文图形界面 + <code>mgu-inputgate</code> 硬件旋钮防左拨退出，已合并原版 <code>cluster-render@0.11.6</code> 防平移闪烁与去 2 秒停顿更新</li>
+    </ul>
+  </div>
+
+  <div class="card">
+    <h2>源码与直链文件</h2>
+    <ul>
+      <li>GitHub 开源仓库：<a href="https://github.com/yuanfangdejia333/bmw-id7-hud-maps">https://github.com/yuanfangdejia333/bmw-id7-hud-maps</a></li>
+      <li>在线源清单：<a href="catalog.json">catalog.json</a></li>
+    </ul>
+  </div>
+
+  <p class="foot">开源协议：GNU GPL-3.0-or-later · 非 BMW 官方软件，仅供车机研究与个人使用，行车请注意安全。</p>
+</div>
+</body>
+</html>

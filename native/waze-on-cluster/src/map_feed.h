@@ -145,6 +145,55 @@ struct FeedConfig {
     bool hud_round_corners = true;
     /* the HUD map's dark background made black (see-through on a HUD) */
     bool hud_black_background = true;
+    /* Day/night HUD map background filter (hud_filter.h). */
+    HudFilter hud_filter;
+    /* HUD map display mode: 0 always-on, 1 smart junction popup, 2 guidance bar only. */
+    int hud_map_mode = 0;
+    /* Show HUD only while CarPlay/AA navigation is active (or during 20s preview). */
+    bool hud_nav_only = false;
+    /* Distance threshold in metres to pop up the HUD map in mode 1 (150..700). */
+    int hud_trigger_m = 350;
+    /* Junction centered forward zoom crop on HUD map (0 off, 1 on) & zoom ratio (110..220%). */
+    bool hud_zoom = false;
+    unsigned hud_zoom_pct = 150;
+    /* Left/right oncoming-lane & clutter crop % (0..45 each, total <= 65%) without stretching road. */
+    unsigned hud_crop_left = 18;
+    unsigned hud_crop_right = 0;
+    /* Top reserved height (0..240 px on 800x480 ID7 HUD, default 0) restricting the HUD map only
+     * (guidance bar & other overlays are NOT restricted by hud_ceil_y). */
+    unsigned hud_ceil_y = 0;
+    /* Bottom reserved-strip height (0..200 px on 800x480 ID7 HUD, default 120 -> floor y=360)
+     * keeping stock HUD speed & ground lane arrows clear of the map. */
+    unsigned hud_floor_y = 90;
+    /* Independent HUD guidance bar (3 independent layers: arrow, road, ETA). */
+    bool hud_card = false;
+    bool hud_show_arrow = true;
+    bool hud_show_road = true;
+    bool hud_show_eta = true;
+    bool hud_show_lanes = true;
+    unsigned hud_lanes_anchor = 0; /* 0 bottom-right below map, 1 top-left under main arrow */
+    bool hud_card_plate = false;   /* 0 transparent floating, 1 dark glass plate */
+    unsigned hud_card_size = 100;  /* legacy compat */
+    int hud_card_x = -80, hud_card_y = 20;
+    bool hud_card_swap = false;    /* 0 left=arrow/road right=ETA; 1 left=ETA right=arrow/road */
+    unsigned hud_arrow_size = 115; /* 75..200 % */
+    int hud_arrow_x = 0, hud_arrow_y = 0;
+    unsigned hud_road_size = 100;  /* 75..150 % */
+    int hud_road_x = 0, hud_road_y = 0;
+    unsigned hud_eta_size = 100;   /* 75..150 % */
+    int hud_eta_x = 400, hud_eta_y = 340;
+    unsigned hud_arrow_col = 0;    /* 0..5 palette */
+    unsigned hud_text_col = 0;     /* 0..5 palette */
+    /* Compact CarPlay junction ground lane arrows right beside stock HUD speed. */
+    bool hud_speed_arrow = true;
+    unsigned hud_speed_arrow_size = 100; /* 60..160 % */
+    int hud_speed_arrow_x = 0, hud_speed_arrow_y = 0;
+    /* Cluster turn card opacity, colours & independent top/bottom position offsets. */
+    unsigned turn_card_alpha = 82; /* 0..100 % */
+    unsigned turn_card_arrow_col = 0;
+    unsigned turn_card_text_col = 0;
+    int turn_card_top_x = 0, turn_card_top_y = 0;
+    int turn_card_bot_x = 0, turn_card_bot_y = 0;
     /* hosted_vpp_scale: hosted, the host's part is made by the decoder's VPP
      * (MapFeed::part) rather than scaled by the worker */
     bool vpp_scale = false;
@@ -172,14 +221,53 @@ struct FeedStatus {
     bool disabled = false;         /* cluster-render reports the target disabled */
     bool cluster = true;           /* the cluster setting (MapFeeds) */
     bool hud = false;              /* the HUD setting (MapFeeds) */
+    bool hud_nav_only = false;     /* HUD activates only during active navigation */
     bool bmw_route = false;        /* BMW's own route keeps the map away (MapFeeds::set_bmw_route) */
     std::string hud_state = "off";   /* off, disabled, or the HUD feed's state */
+    unsigned hud_fps = 10;           /* HUD map frame rate cap (5..30 fps) */
     unsigned hud_width_pct = 0;   /* the HUD map's size setting (0: the default) */
     unsigned hud_standard_pct = 0;   /* the default's width, % of the HUD's, on iDrive 8; else 0 (not said) */
     unsigned hud_max_pct = 0;        /* the widest size, % of the HUD's; 0 until the renderer is connected */
     int hud_offset_x = 0, hud_offset_y = 0;   /* and where it is moved to from the centre */
     int hud_room_x = -1, hud_room_y = -1;     /* how far it can move from there each way; -1: not known */
     bool hud_keep_shown = false;   /* the HUD map kept shown over the stock HMI's pop-ups */
+    int hud_map_mode = 0;
+    int hud_trigger_m = 350;
+    bool hud_zoom = false;
+    unsigned hud_zoom_pct = 150;
+    unsigned hud_crop_left = 24;
+    unsigned hud_crop_right = 0;
+    unsigned hud_ceil_y = 80;
+    unsigned hud_floor_y = 90;
+    bool hud_card = false;
+    bool hud_show_arrow = true;
+    bool hud_show_road = true;
+    bool hud_show_eta = true;
+    bool hud_show_lanes = true;
+    unsigned hud_lanes_anchor = 0; /* 0 bottom-right below map, 1 top-left under main arrow */
+    bool hud_card_plate = false;
+    unsigned hud_card_size = 100;
+    int hud_card_x = 0, hud_card_y = 0;
+    bool hud_card_swap = false;
+    unsigned hud_arrow_size = 115;
+    int hud_arrow_x = 0, hud_arrow_y = 0;
+    unsigned hud_road_size = 100;
+    int hud_road_x = 0, hud_road_y = 0;
+    unsigned hud_eta_size = 100;
+    int hud_eta_x = 0, hud_eta_y = 0;
+    unsigned hud_arrow_col = 0;
+    unsigned hud_text_col = 0;
+    bool hud_speed_arrow = true;
+    unsigned hud_speed_arrow_size = 100;
+    int hud_speed_arrow_x = 0, hud_speed_arrow_y = 0;
+    unsigned turn_card_alpha = 82;
+    unsigned turn_card_arrow_col = 0;
+    unsigned turn_card_text_col = 0;
+    int turn_card_top_x = 0, turn_card_top_y = 0;
+    int turn_card_bot_x = 0, turn_card_bot_y = 0;
+    HudFilter hud_filter;
+    bool hud_popup_active = false;
+    bool hud_preview = false;
 };
 
 /* Whether a status is worth a log line: its state, reason or target differs
@@ -249,6 +337,33 @@ public:
     /* The HUD map kept shown over the stock HMI's pop-ups or not
      * (FeedConfig::hud_keep_shown), at once. */
     void set_hud_keep_shown(bool keep);
+    /* Day/night HUD map background filter, updated in-place without dropping layer. */
+    void set_hud_filter(const HudFilter &f);
+    /* Junction zoom crop on HUD map (remakes layer to apply new source crop). */
+    void set_hud_zoom(bool on);
+    void set_hud_zoom_pct(unsigned pct);
+    void set_hud_crop_left(unsigned pct);
+    void set_hud_crop_right(unsigned pct);
+    void set_hud_ceil_y(unsigned px);
+    void set_hud_floor_y(unsigned px);
+    /* Update video layer frame rate cap live (remakes layer so cluster-render updates its budget). */
+    void set_fps(unsigned fps);
+    /* Controls whether the HUD video map layer is allowed to show (e.g. junction popup). */
+    void set_hud_map_allowed(bool on);
+    bool hud_map_allowed() const { return hud_map_allowed_; }
+    /* Independent HUD guidance overlay blocks (arrow, road/dist, ETA/remaining). */
+    void set_hud_arrow(const std::vector<uint8_t> *rgba, unsigned w, unsigned h);
+    void set_hud_road(const std::vector<uint8_t> *rgba, unsigned w, unsigned h);
+    void set_hud_eta(const std::vector<uint8_t> *rgba, unsigned w, unsigned h);
+    void set_hud_speed_arrow(const std::vector<uint8_t> *rgba, unsigned w, unsigned h);
+    void set_hud_speed_arrow_size(unsigned pct);
+    void set_hud_speed_arrow_offset(int dx, int dy);
+    void set_hud_lanes_anchor(unsigned anchor);
+    void set_hud_card_layout(int dx, int dy, bool swap,
+                             unsigned arrow_size, int arrow_x, int arrow_y,
+                             unsigned road_size, int road_x, int road_y,
+                             unsigned eta_size, int eta_x, int eta_y);
+    bool hud_card_drawn() const { return hud_arrow_layer_ != 0 || hud_road_layer_ != 0 || hud_speed_arrow_layer_ != 0; }
     /* A layer to take frames: made, and not reported disabled by
      * cluster-render. */
     bool takes_frames() const { return layer_ && !disabled(); }
@@ -368,6 +483,8 @@ private:
     /* The card's layer made, moved, shown, hidden or dropped to match the
      * card set and the map's layer. */
     void sync_card();
+    void sync_hud_card();
+    void sync_video_visibility();
 
     FeedConfig cfg_;
     uint32_t tex_w_, tex_h_;   /* the texture's size: frames of another are a layout's */
@@ -375,6 +492,7 @@ private:
     /* On the HUD, not hosted: the part of the frames it shows
      * (set_frame_size's hud; unset: all of them). */
     HudPart hud_part_;
+    MapRect shown_part_uncropped() const;
     MapRect shown_part() const;
     bool hud_scales(uint32_t sw, uint32_t sh) const;
     cr::Client client_;
@@ -398,6 +516,28 @@ private:
     bool card_refused_ = false;   /* the renderer refused its layer: none until the card is set again */
     uint32_t card_layer_ = 0;
     cr::LayerOptions card_lo_;
+    /* Independent HUD guidance card layers (target == "hud"): arrow, road, ETA. */
+    std::vector<uint8_t> hud_arrow_px_;
+    unsigned hud_arrow_w_ = 0, hud_arrow_h_ = 0;
+    bool hud_arrow_refused_ = false;
+    uint32_t hud_arrow_layer_ = 0;
+    cr::LayerOptions hud_arrow_lo_;
+    std::vector<uint8_t> hud_road_px_;
+    unsigned hud_road_w_ = 0, hud_road_h_ = 0;
+    bool hud_road_refused_ = false;
+    uint32_t hud_road_layer_ = 0;
+    cr::LayerOptions hud_road_lo_;
+    std::vector<uint8_t> hud_eta_px_;
+    unsigned hud_eta_w_ = 0, hud_eta_h_ = 0;
+    bool hud_eta_refused_ = false;
+    uint32_t hud_eta_layer_ = 0;
+    cr::LayerOptions hud_eta_lo_;
+    std::vector<uint8_t> hud_speed_arrow_px_;
+    unsigned hud_speed_arrow_w_ = 0, hud_speed_arrow_h_ = 0;
+    bool hud_speed_arrow_refused_ = false;
+    uint32_t hud_speed_arrow_layer_ = 0;
+    cr::LayerOptions hud_speed_arrow_lo_;
+    bool hud_map_allowed_ = true;
     bool show_due_ = false;   /* visible once the frame waiting has gone */
     /* The newest frame, while held_new_; on a layer that scales, once there
      * is one, unless another feed or the worker has it. */

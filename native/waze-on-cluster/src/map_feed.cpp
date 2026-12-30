@@ -39,6 +39,46 @@ unsigned hud_max_pct(const std::string &backend)
     return backend == "id8" ? kId8HudMaxPct : kHudMaxPct;
 }
 
+/* Top reserved height for the HUD map ONLY (0..240 px on 800x480 ID7 HUD,
+ * scaled proportionally on 480x240 F-series). Guidance bar and other HUD
+ * overlays are NOT restricted by this upper map limit. */
+uint32_t hud_map_top_limit(uint32_t tw, uint32_t th, const std::string &backend, unsigned ceil_px)
+{
+    if (backend == "id8" || ceil_px == 0)
+        return 0;
+    const unsigned clamped = ceil_px > 240 ? 240 : ceil_px;
+    uint32_t reserve = 0;
+    if (tw >= 640 && th >= 400)
+        reserve = clamped;
+    else if (tw == kFSeriesHudWidth && th == kFSeriesHudHeight)
+        reserve = (uint32_t)((uint64_t)clamped * th / 480);
+    else
+        return 0;
+    const uint32_t max_reserve = th * 2 / 3;
+    return reserve > max_reserve ? max_reserve : reserve;
+}
+
+/* Bottom reserved height for the HUD map ONLY (0..200 px on 800x480 ID7 HUD,
+ * scaled proportionally on 480x240 F-series) so the below-map vector lane
+ * guidance arrows sit cleanly underneath without map overlap. */
+uint32_t hud_map_bottom_limit(uint32_t tw, uint32_t th, const std::string &backend, unsigned floor_px)
+{
+    if (backend == "id8" || floor_px == 0)
+        return th;
+    const unsigned clamped = floor_px > 200 ? 200 : floor_px;
+    uint32_t reserve = 0;
+    if (tw >= 640 && th >= 400)
+        reserve = clamped;
+    else if (tw == kFSeriesHudWidth && th == kFSeriesHudHeight)
+        reserve = (uint32_t)((uint64_t)clamped * th / 480);
+    else
+        return th;
+    const uint32_t max_reserve = th / 2;
+    if (reserve > max_reserve)
+        reserve = max_reserve;
+    return th - reserve;
+}
+
 /* Why always_packed does not apply to a layer (MapFeed::unpacked_why_). */
 const char *const kOddSize = "its size is not a multiple of 4";
 const char *const kNotTaken = "the cluster renderer does not take it";
@@ -110,6 +150,34 @@ MapFeed::MapFeed(const FeedConfig &cfg)
             client_.drop(card_layer_);
             card_layer_ = 0;
             card_refused_ = true;
+            return;
+        }
+        if (hud_arrow_layer_ && ref == hud_arrow_layer_) {
+            log_warn("render: HUD arrow: %s refused: %s", op.c_str(), reason.c_str());
+            client_.drop(hud_arrow_layer_);
+            hud_arrow_layer_ = 0;
+            hud_arrow_refused_ = true;
+            return;
+        }
+        if (hud_road_layer_ && ref == hud_road_layer_) {
+            log_warn("render: HUD road: %s refused: %s", op.c_str(), reason.c_str());
+            client_.drop(hud_road_layer_);
+            hud_road_layer_ = 0;
+            hud_road_refused_ = true;
+            return;
+        }
+        if (hud_eta_layer_ && ref == hud_eta_layer_) {
+            log_warn("render: HUD ETA block: %s refused: %s", op.c_str(), reason.c_str());
+            client_.drop(hud_eta_layer_);
+            hud_eta_layer_ = 0;
+            hud_eta_refused_ = true;
+            return;
+        }
+        if (hud_speed_arrow_layer_ && ref == hud_speed_arrow_layer_) {
+            log_warn("render: HUD speed-right arrow: %s refused: %s", op.c_str(), reason.c_str());
+            client_.drop(hud_speed_arrow_layer_);
+            hud_speed_arrow_layer_ = 0;
+            hud_speed_arrow_refused_ = true;
             return;
         }
         log_error("render: %s refused: %s", op.c_str(), reason.c_str());
@@ -230,6 +298,7 @@ void MapFeed::make_layer()
         shape_.level_bits = cfg_.scaled_level_bits;
         shape_.radius = cfg_.hud_round_corners ? (dh / 12 > 6 ? dh / 12 : 6) : 0;
         shape_.black = cfg_.hud_black_background;
+        shape_.filter = cfg_.hud_filter;
     }
     /* a VPP-made picture is of no use to a layer of another part, or none */
     if (held_part_.set() && held_part_ != part_) {
@@ -264,7 +333,7 @@ void MapFeed::make_layer()
     lo_.y = hosted_layout ? host_.y : (int)q.y;
     lo_.w = q.w;
     lo_.h = q.h;
-    lo_.visible = live_ && !frozen_ && picture_ == Picture::Shown;
+    lo_.visible = live_ && !frozen_ && picture_ == Picture::Shown && (cfg_.target != "hud" || hud_map_allowed_);
     layer_ = client_.video(lo_, vo);
     if (hosted())
         target_size(client_.targets, host_.into, &tw, &th);
@@ -274,6 +343,7 @@ void MapFeed::make_layer()
                          : "",
              vo.always_packed ? ", every update packed (always_packed)" : "");
     sync_card();
+    sync_hud_card();
 }
 
 void MapFeed::set_card(const std::vector<uint8_t> *rgba, unsigned w, unsigned h, int x, int y,
@@ -397,6 +467,296 @@ void MapFeed::sync_card()
     }
 }
 
+static void upload_dirty_rgba(cr::Client *client, uint32_t layer, const std::vector<uint8_t> &prev,
+                              const std::vector<uint8_t> &next, unsigned w, unsigned h)
+{
+    unsigned x0 = w, y0 = h, x1 = 0, y1 = 0;
+    for (unsigned yy = 0; yy < h; yy++) {
+        const uint8_t *a = &prev[(size_t)yy * w * 4], *b = &next[(size_t)yy * w * 4];
+        if (!std::memcmp(a, b, (size_t)w * 4))
+            continue;
+        unsigned l = 0, r = w - 1;
+        while (!std::memcmp(a + l * 4, b + l * 4, 4))
+            l++;
+        while (std::memcmp(a + r * 4, b + r * 4, 4) == 0)
+            r--;
+        x0 = l < x0 ? l : x0;
+        x1 = r > x1 ? r : x1;
+        y0 = yy < y0 ? yy : y0;
+        y1 = yy;
+    }
+    if (x0 <= x1) {
+        const cr::FrameRect fr = {(uint16_t)x0, (uint16_t)y0, (uint16_t)(x1 - x0 + 1), (uint16_t)(y1 - y0 + 1)};
+        std::vector<uint8_t> part((size_t)fr.w * fr.h * 4);
+        for (unsigned yy = 0; yy < fr.h; yy++)
+            std::memcpy(&part[(size_t)yy * fr.w * 4], &next[((size_t)(y0 + yy) * w + x0) * 4], (size_t)fr.w * 4);
+        client->pixels(layer, {fr}, part.data(), part.size());
+    }
+}
+
+void MapFeed::set_hud_arrow(const std::vector<uint8_t> *rgba, unsigned w, unsigned h)
+{
+    hud_arrow_refused_ = false;
+    if (!rgba || !w || !h || rgba->size() != (size_t)w * h * 4) {
+        hud_arrow_px_.clear();
+        hud_arrow_w_ = hud_arrow_h_ = 0;
+        sync_hud_card();
+        return;
+    }
+    const bool same_shape = w == hud_arrow_w_ && h == hud_arrow_h_ && hud_arrow_px_.size() == rgba->size();
+    if (hud_arrow_layer_ && same_shape) {
+        upload_dirty_rgba(&client_, hud_arrow_layer_, hud_arrow_px_, *rgba, w, h);
+    } else if (hud_arrow_layer_) {
+        client_.drop(hud_arrow_layer_);
+        hud_arrow_layer_ = 0;
+    }
+    hud_arrow_px_ = *rgba;
+    hud_arrow_w_ = w;
+    hud_arrow_h_ = h;
+    sync_hud_card();
+}
+
+void MapFeed::set_hud_road(const std::vector<uint8_t> *rgba, unsigned w, unsigned h)
+{
+    hud_road_refused_ = false;
+    if (!rgba || !w || !h || rgba->size() != (size_t)w * h * 4) {
+        hud_road_px_.clear();
+        hud_road_w_ = hud_road_h_ = 0;
+        sync_hud_card();
+        return;
+    }
+    const bool same_shape = w == hud_road_w_ && h == hud_road_h_ && hud_road_px_.size() == rgba->size();
+    if (hud_road_layer_ && same_shape) {
+        upload_dirty_rgba(&client_, hud_road_layer_, hud_road_px_, *rgba, w, h);
+    } else if (hud_road_layer_) {
+        client_.drop(hud_road_layer_);
+        hud_road_layer_ = 0;
+    }
+    hud_road_px_ = *rgba;
+    hud_road_w_ = w;
+    hud_road_h_ = h;
+    sync_hud_card();
+}
+
+void MapFeed::set_hud_eta(const std::vector<uint8_t> *rgba, unsigned w, unsigned h)
+{
+    hud_eta_refused_ = false;
+    if (!rgba || !w || !h || rgba->size() != (size_t)w * h * 4) {
+        hud_eta_px_.clear();
+        hud_eta_w_ = hud_eta_h_ = 0;
+        sync_hud_card();
+        return;
+    }
+    const bool same_shape = w == hud_eta_w_ && h == hud_eta_h_ && hud_eta_px_.size() == rgba->size();
+    if (hud_eta_layer_ && same_shape) {
+        upload_dirty_rgba(&client_, hud_eta_layer_, hud_eta_px_, *rgba, w, h);
+    } else if (hud_eta_layer_) {
+        client_.drop(hud_eta_layer_);
+        hud_eta_layer_ = 0;
+    }
+    hud_eta_px_ = *rgba;
+    hud_eta_w_ = w;
+    hud_eta_h_ = h;
+    sync_hud_card();
+}
+
+void MapFeed::set_hud_speed_arrow(const std::vector<uint8_t> *rgba, unsigned w, unsigned h)
+{
+    hud_speed_arrow_refused_ = false;
+    if (!rgba || !w || !h || rgba->size() != (size_t)w * h * 4) {
+        hud_speed_arrow_px_.clear();
+        hud_speed_arrow_w_ = hud_speed_arrow_h_ = 0;
+        sync_hud_card();
+        return;
+    }
+    const bool same_shape = w == hud_speed_arrow_w_ && h == hud_speed_arrow_h_ && hud_speed_arrow_px_.size() == rgba->size();
+    if (hud_speed_arrow_layer_ && same_shape) {
+        upload_dirty_rgba(&client_, hud_speed_arrow_layer_, hud_speed_arrow_px_, *rgba, w, h);
+    } else if (hud_speed_arrow_layer_) {
+        client_.drop(hud_speed_arrow_layer_);
+        hud_speed_arrow_layer_ = 0;
+    }
+    hud_speed_arrow_px_ = *rgba;
+    hud_speed_arrow_w_ = w;
+    hud_speed_arrow_h_ = h;
+    sync_hud_card();
+}
+
+void MapFeed::set_hud_speed_arrow_size(unsigned pct)
+{
+    if (pct < 60) pct = 60;
+    if (pct > 160) pct = 160;
+    if (cfg_.hud_speed_arrow_size == pct)
+        return;
+    cfg_.hud_speed_arrow_size = pct;
+    sync_hud_card();
+}
+
+void MapFeed::set_hud_speed_arrow_offset(int dx, int dy)
+{
+    cfg_.hud_speed_arrow_x = dx;
+    cfg_.hud_speed_arrow_y = dy;
+    sync_hud_card();
+}
+
+void MapFeed::set_hud_lanes_anchor(unsigned anchor)
+{
+    cfg_.hud_lanes_anchor = anchor ? 1u : 0u;
+    sync_hud_card();
+}
+
+void MapFeed::set_hud_card_layout(int dx, int dy, bool swap,
+                                  unsigned arrow_size, int arrow_x, int arrow_y,
+                                  unsigned road_size, int road_x, int road_y,
+                                  unsigned eta_size, int eta_x, int eta_y)
+{
+    cfg_.hud_card_x = dx;
+    cfg_.hud_card_y = dy;
+    cfg_.hud_card_swap = swap;
+    cfg_.hud_arrow_size = arrow_size;
+    cfg_.hud_arrow_x = arrow_x;
+    cfg_.hud_arrow_y = arrow_y;
+    cfg_.hud_road_size = road_size;
+    cfg_.hud_road_x = road_x;
+    cfg_.hud_road_y = road_y;
+    cfg_.hud_eta_size = eta_size;
+    cfg_.hud_eta_x = eta_x;
+    cfg_.hud_eta_y = eta_y;
+    sync_hud_card();
+}
+
+void MapFeed::sync_hud_card()
+{
+    uint32_t tw = 0, th = 0;
+    const bool have_target = cfg_.target == "hud" && client_.connected() &&
+                             target_size(client_.targets, "hud", &tw, &th) && !disabled();
+    const bool want_arrow = have_target && !hud_arrow_px_.empty() && !hud_arrow_refused_;
+    const bool want_road = have_target && !hud_road_px_.empty() && !hud_road_refused_;
+    const bool want_eta = have_target && !hud_eta_px_.empty() && !hud_eta_refused_;
+    const bool want_speed_arrow = have_target && !hud_speed_arrow_px_.empty() && !hud_speed_arrow_refused_;
+    if (!want_arrow && hud_arrow_layer_) {
+        client_.drop(hud_arrow_layer_);
+        hud_arrow_layer_ = 0;
+    }
+    if (!want_road && hud_road_layer_) {
+        client_.drop(hud_road_layer_);
+        hud_road_layer_ = 0;
+    }
+    if (!want_eta && hud_eta_layer_) {
+        client_.drop(hud_eta_layer_);
+        hud_eta_layer_ = 0;
+    }
+    if (!want_speed_arrow && hud_speed_arrow_layer_) {
+        client_.drop(hud_speed_arrow_layer_);
+        hud_speed_arrow_layer_ = 0;
+    }
+    if (!want_arrow && !want_road && !want_eta && !want_speed_arrow)
+        return;
+
+    /* Fixed compact center-anchored slots (76 + 6 + 196 + 6 + 156 = 440 px) so
+     * scaling any single element scales around its own center and NEVER pushes
+     * neighbouring blocks outward toward the HUD edges. */
+    const int bar_cx = (int)tw / 2 + cfg_.hud_card_x;
+    const int bar_cy = (th >= 400 ? 128 : 42) + cfg_.hud_card_y;
+
+    const uint32_t reserved_floor = hud_map_bottom_limit(tw, th, client_.backend, cfg_.hud_floor_y);
+    auto sync_centered = [&](uint32_t *layer, cr::LayerOptions *last_lo, bool *refused,
+                             const std::vector<uint8_t> &px, unsigned w, unsigned h,
+                             int cx, int cy, float sc, int z_off, const char *label, int y_limit) {
+        const int half_sw = (int)std::lround(w * sc * 0.5f);
+        const int half_sh = (int)std::lround(h * sc * 0.5f);
+        const int min_cx = half_sw, max_cx = std::max(half_sw, (int)tw - half_sw);
+        const int min_cy = half_sh, max_cy = std::max(half_sh, y_limit - half_sh);
+        cx = cx < min_cx ? min_cx : cx > max_cx ? max_cx : cx;
+        cy = cy < min_cy ? min_cy : cy > max_cy ? max_cy : cy;
+        cr::LayerOptions lo;
+        lo.target = "hud";
+        lo.klass = "overlay";
+        lo.z = lo_.z + z_off;
+        lo.contend = false;
+        lo.guide_hold = true;
+        lo.yield = !cfg_.hud_keep_shown;
+        lo.visible = true;
+        lo.x = cx - (int)(w / 2);
+        lo.y = cy - (int)(h / 2);
+        lo.w = w;
+        lo.h = h;
+        lo.sx = lo.sy = sc;
+        lo.pivot = true;
+        lo.px = w * 0.5f;
+        lo.py = h * 0.5f;
+        if (!*layer) {
+            cr::ImageOptions io;
+            io.w = w;
+            io.h = h;
+            io.fps = 5;
+            io.bilinear = true;
+            *layer = client_.image(lo, io);
+            if (!*layer) {
+                *refused = true;
+                return;
+            }
+            client_.pixels(*layer, {}, px.data(), px.size());
+            *last_lo = lo;
+            log_info("render: %s %ux%u centre %d,%d (scale %.0f%%)", label, lo.w, lo.h, cx, cy, sc * 100.0f);
+            return;
+        }
+        if (lo.x != last_lo->x || lo.y != last_lo->y || lo.sx != last_lo->sx || lo.yield != last_lo->yield) {
+            *last_lo = lo;
+            client_.set(*layer, lo);
+        }
+    };
+
+    const float sc_arrow = std::max(0.75f, std::min(2.00f, cfg_.hud_arrow_size / 100.0f));
+    const float sc_road = std::max(0.75f, std::min(1.50f, cfg_.hud_road_size / 100.0f));
+    const float sc_eta = std::max(0.75f, std::min(1.50f, cfg_.hud_eta_size / 100.0f));
+
+    const int arrow_cx = bar_cx + (cfg_.hud_card_swap ? -20 : -182) + cfg_.hud_arrow_x;
+    const int arrow_cy = bar_cy + cfg_.hud_arrow_y;
+    const int road_cx = bar_cx + (cfg_.hud_card_swap ? 122 : -40) + cfg_.hud_road_x;
+    const int road_cy = bar_cy + cfg_.hud_road_y;
+    const int eta_cx = bar_cx + (cfg_.hud_card_swap ? -142 : 142) + cfg_.hud_eta_x;
+    const int eta_cy = bar_cy + cfg_.hud_eta_y;
+
+    if (want_arrow)
+        sync_centered(&hud_arrow_layer_, &hud_arrow_lo_, &hud_arrow_refused_, hud_arrow_px_, hud_arrow_w_, hud_arrow_h_,
+                      arrow_cx, arrow_cy, sc_arrow, 2, "HUD arrow", (int)th);
+    if (want_road)
+        sync_centered(&hud_road_layer_, &hud_road_lo_, &hud_road_refused_, hud_road_px_, hud_road_w_, hud_road_h_,
+                      road_cx, road_cy, sc_road, 3, "HUD road", (int)th);
+    if (want_eta)
+        sync_centered(&hud_eta_layer_, &hud_eta_lo_, &hud_eta_refused_, hud_eta_px_, hud_eta_w_, hud_eta_h_,
+                      eta_cx, eta_cy, sc_eta, 4, "HUD ETA", (int)th);
+    if (want_speed_arrow) {
+        /* Vector lane guidance row: anchor 0 = bottom-right below HUD map
+         * (clear of left stock speed & 5AU); anchor 1 = top-left directly under
+         * the main guidance arrow + road block. Fine-tune offsets apply on top
+         * of either anchor. */
+        const float sc_ln = std::max(0.60f, std::min(1.60f, (float)cfg_.hud_speed_arrow_size / 100.0f));
+        int base_cx = 0, base_cy = 0;
+        if (cfg_.hud_lanes_anchor == 1) {
+            const float aw_eff = hud_arrow_w_ ? (float)hud_arrow_w_ : 76.0f;
+            const float ah_eff = hud_arrow_h_ ? (float)hud_arrow_h_ : 76.0f;
+            const float rh_eff = hud_road_h_ ? (float)hud_road_h_ : 64.0f;
+            const int left_x = arrow_cx - (int)std::lround(aw_eff * sc_arrow * 0.5f);
+            const int bot_y = std::max(arrow_cy + (int)std::lround(ah_eff * sc_arrow * 0.5f),
+                                       road_cy + (int)std::lround(rh_eff * sc_road * 0.5f));
+            base_cx = left_x + (int)std::lround(hud_speed_arrow_w_ * sc_ln * 0.5f) + 4;
+            base_cy = bot_y + (int)std::lround(hud_speed_arrow_h_ * sc_ln * 0.5f) + 2;
+        } else {
+            base_cx = (int)tw / 2 + (tw >= 640 ? 96 : 56);
+            base_cy = (reserved_floor < th)
+                          ? (int)((reserved_floor + th) / 2)
+                          : (int)th - (th >= 400 ? 44 : 26);
+        }
+        const int ln_cx = base_cx + cfg_.hud_speed_arrow_x;
+        const int ln_cy = base_cy + cfg_.hud_speed_arrow_y;
+        sync_centered(&hud_speed_arrow_layer_, &hud_speed_arrow_lo_, &hud_speed_arrow_refused_,
+                      hud_speed_arrow_px_, hud_speed_arrow_w_, hud_speed_arrow_h_,
+                      ln_cx, ln_cy, sc_ln, 5, "HUD lane row", (int)th);
+    }
+}
+
 void MapFeed::fall_back(const std::string &why)
 {
     log_warn("render: %s: the map on %s instead, until the host changes", why.c_str(), cfg_.target.c_str());
@@ -429,12 +789,38 @@ void MapFeed::set_host(const cr::Host &h)
     remake_layer();
 }
 
-MapRect MapFeed::shown_part() const
+MapRect MapFeed::shown_part_uncropped() const
 {
+    MapRect base{0, 0, cfg_.video.w, cfg_.video.h};
     if (cfg_.target == "hud" && hud_part_.set() && hud_part_.x + hud_part_.w <= cfg_.video.w &&
         hud_part_.y + hud_part_.h <= cfg_.video.h)
-        return MapRect{hud_part_.x, hud_part_.y, hud_part_.w, hud_part_.h};
-    return MapRect{0, 0, cfg_.video.w, cfg_.video.h};
+        base = MapRect{hud_part_.x, hud_part_.y, hud_part_.w, hud_part_.h};
+    if (cfg_.target == "hud" && cfg_.hud_zoom && base.w >= 160 && base.h >= 96) {
+        const uint32_t zp = std::max<uint32_t>(110, std::min<uint32_t>(220, cfg_.hud_zoom_pct));
+        const uint32_t cw = std::max<uint32_t>(128, (base.w * 100 / zp) & ~3u);
+        const uint32_t ch = std::max<uint32_t>(64, (base.h * 100 / zp) & ~3u);
+        const uint32_t cx = (base.x + (base.w - cw) / 2) & ~1u;
+        const uint32_t cy = (base.y + (base.h - ch) * 35 / 100) & ~1u;
+        return MapRect{cx, cy, cw, ch};
+    }
+    return base;
+}
+
+MapRect MapFeed::shown_part() const
+{
+    MapRect base = shown_part_uncropped();
+    if (cfg_.target == "hud" && (cfg_.hud_crop_left > 0 || cfg_.hud_crop_right > 0) && base.w >= 192) {
+        uint32_t pl = std::min<uint32_t>(45, cfg_.hud_crop_left);
+        uint32_t pr = std::min<uint32_t>(45, cfg_.hud_crop_right);
+        if (pl + pr > 65)
+            pr = 65 - pl;
+        const uint32_t cut_l = (base.w * pl / 100) & ~1u;
+        const uint32_t cut_r = (base.w * pr / 100) & ~1u;
+        const uint32_t nw = (base.w - cut_l - cut_r) & ~3u;
+        if (nw >= 128 && base.x + cut_l + nw <= cfg_.video.w)
+            return MapRect{base.x + cut_l, base.y, nw, base.h};
+    }
+    return base;
 }
 
 void MapFeed::set_frame_size(uint32_t w, uint32_t h, const HudPart &hud)
@@ -495,7 +881,9 @@ crk::QuadRect MapFeed::quad(uint32_t tw, uint32_t th) const
 {
     if (cfg_.target != "hud" || !cfg_.video.w || !cfg_.video.h)
         return crk::map_quad(tw, th, cfg_.video.w, cfg_.video.h);
-    /* the shape of what the HUD shows: the frame, or a layout's part of it */
+    /* the shape of what the HUD shows: uncropped base first so left oncoming-lane
+     * crop trims cleanly from the left edge without shifting or stretching own lanes */
+    const MapRect full_src = shown_part_uncropped();
     const MapRect src = shown_part();
     crk::QuadRect q;
     /* iDrive 8's HUD scene is the HUD's map box itself: a default of its
@@ -505,26 +893,60 @@ crk::QuadRect MapFeed::quad(uint32_t tw, uint32_t th) const
     const unsigned pct = cfg_.hud_width_pct ? cfg_.hud_width_pct
                          : client_.backend == "id8" ? kId8HudStandardPct
                          : f_series ? kHudStandardPct : 0;
+    uint32_t map_top = hud_map_top_limit(tw, th, client_.backend, cfg_.hud_ceil_y);
+    uint32_t map_bottom = hud_map_bottom_limit(tw, th, client_.backend, cfg_.hud_floor_y);
+    const uint32_t min_band = (th >= 400 ? 120u : 64u);
+    if (map_top + min_band > map_bottom) {
+        if (map_bottom >= min_band) {
+            map_top = map_bottom - min_band;
+        } else {
+            map_top = 0;
+            map_bottom = std::min(th, min_band);
+        }
+    }
+    const uint32_t band_h = map_bottom - map_top;
     if (!pct) {
-        q = crk::map_quad(tw, th, src.w, src.h);
+        q = crk::map_quad(tw, th, full_src.w, full_src.h);
+        if (q.h > band_h) {
+            q.h = band_h;
+            q.w = (uint32_t)((q.h * (uint64_t)full_src.w + full_src.h / 2) / full_src.h);
+            q.x = (tw - q.w) / 2;
+        }
+        if (q.y < map_top)
+            q.y = map_top;
+        if (q.y + q.h > map_bottom)
+            q.y = map_bottom - q.h;
     } else {
         uint64_t w = (uint64_t)tw * (pct > max ? max : pct) / 100;
-        uint64_t h = (w * src.h + src.w / 2) / src.w;
-        if (h > th) {
-            h = th;
-            w = (h * src.w + src.h / 2) / src.h;
+        uint64_t h = (w * full_src.h + full_src.w / 2) / full_src.w;
+        if (h > band_h) {
+            h = band_h;
+            w = (h * full_src.w + full_src.h / 2) / full_src.h;
         }
-        q = crk::QuadRect{(uint32_t)((tw - w) / 2), (uint32_t)((th - h) / 2), (uint32_t)w, (uint32_t)h};
+        uint32_t base_y = (uint32_t)((th - h) / 2);
+        if (base_y < map_top)
+            base_y = map_top;
+        if (base_y + h > map_bottom)
+            base_y = (uint32_t)(map_bottom - h);
+        q = crk::QuadRect{(uint32_t)((tw - w) / 2), base_y, (uint32_t)w, (uint32_t)h};
+    }
+    if (src.w < full_src.w && full_src.w > 0) {
+        const uint32_t cut_l_src = src.x > full_src.x ? (src.x - full_src.x) : 0;
+        const uint32_t dx_l = (uint32_t)((uint64_t)q.w * cut_l_src / full_src.w);
+        const uint32_t nw = std::max<uint32_t>(64, (uint32_t)((uint64_t)q.w * src.w / full_src.w) & ~3u);
+        q.x += dx_l;
+        q.w = nw;
     }
     const long x = (long)q.x + cfg_.hud_offset_x, y = (long)q.y + cfg_.hud_offset_y;
-    const long xmax = (long)tw - (long)q.w, ymax = (long)th - (long)q.h;
+    const long xmax = (long)tw - (long)q.w;
+    const long ymin = (long)map_top, ymax = (long)map_bottom - (long)q.h;
     const uint32_t cx = q.x, cy = q.y;
     q.x = (uint32_t)(x < 0 ? 0 : x > xmax ? xmax : x);
-    q.y = (uint32_t)(y < 0 ? 0 : y > ymax ? ymax : y);
+    q.y = (uint32_t)(y < ymin ? ymin : y > ymax ? ymax : y);
     placed_x_ = (int)q.x - (int)cx;
     placed_y_ = (int)q.y - (int)cy;
     room_x_ = (int)cx;
-    room_y_ = (int)cy;
+    room_y_ = (int)std::max<long>((long)cy - ymin, ymax - (long)cy);
     return q;
 }
 
@@ -539,6 +961,8 @@ void MapFeed::set_hud_offset(int dx, int dy)
     if (cfg_.target != "hud" || !layer_ || hosted() || !target_size(client_.targets, "hud", &tw, &th))
         return;
     const crk::QuadRect q = quad(tw, th);
+    cfg_.hud_offset_x = placed_x_;
+    cfg_.hud_offset_y = placed_y_;
     lo_.x = (int)q.x;
     lo_.y = (int)q.y;
     client_.set(layer_, lo_);
@@ -554,6 +978,140 @@ void MapFeed::set_hud_keep_shown(bool keep)
         client_.set(layer_, lo_);
         log_info("render: HUD map %s", keep ? "kept shown over BMW's pop-ups" : "gives way to BMW's pop-ups");
     }
+    sync_hud_card();
+}
+
+void MapFeed::set_hud_filter(const HudFilter &f)
+{
+    if (cfg_.hud_filter == f)
+        return;
+    cfg_.hud_filter = f;
+    if (cfg_.target != "hud")
+        return;
+    shape_.filter = f;
+    if (scaling_) {
+        held_new_ = true;
+        next_send_ms_ = 0;
+        if (held_.empty())
+            elsewhere_ = true;
+    }
+    log_info("render: HUD filter mode=%d fade=%d cut=%d detail=%d green=%d warm=%d gain=%d top=%d left=%d right=%d",
+             f.enabled, f.fade, f.cut, f.detail, f.green, f.warm, f.gain, f.top, f.left, f.right);
+}
+
+void MapFeed::set_hud_zoom(bool on)
+{
+    if (cfg_.hud_zoom == on)
+        return;
+    cfg_.hud_zoom = on;
+    if (cfg_.target != "hud" || !layer_ || hosted())
+        return;
+    log_info("render: HUD junction zoom %s (%u%%)", on ? "on" : "off", cfg_.hud_zoom_pct);
+    remake_layer();
+}
+
+void MapFeed::set_hud_zoom_pct(unsigned pct)
+{
+    if (pct < 110) pct = 110;
+    if (pct > 220) pct = 220;
+    if (cfg_.hud_zoom_pct == pct)
+        return;
+    cfg_.hud_zoom_pct = pct;
+    if (cfg_.target != "hud" || !cfg_.hud_zoom || !layer_ || hosted())
+        return;
+    log_info("render: HUD junction zoom ratio %u%%", pct);
+    remake_layer();
+}
+
+void MapFeed::set_hud_crop_left(unsigned pct)
+{
+    if (pct > 45) pct = 45;
+    if (cfg_.hud_crop_left == pct)
+        return;
+    cfg_.hud_crop_left = pct;
+    if (cfg_.target != "hud" || !layer_ || hosted())
+        return;
+    log_info("render: HUD left crop %u%%", pct);
+    remake_layer();
+}
+
+void MapFeed::set_hud_crop_right(unsigned pct)
+{
+    if (pct > 45) pct = 45;
+    if (cfg_.hud_crop_right == pct)
+        return;
+    cfg_.hud_crop_right = pct;
+    if (cfg_.target != "hud" || !layer_ || hosted())
+        return;
+    log_info("render: HUD right crop %u%%", pct);
+    remake_layer();
+}
+
+void MapFeed::set_hud_ceil_y(unsigned px)
+{
+    if (px > 240) px = 240;
+    if (cfg_.hud_ceil_y == px)
+        return;
+    cfg_.hud_ceil_y = px;
+    uint32_t tw = 0, th = 0;
+    if (cfg_.target != "hud" || !layer_ || hosted() || !target_size(client_.targets, "hud", &tw, &th))
+        return;
+    const crk::QuadRect q = quad(tw, th);
+    cfg_.hud_offset_x = placed_x_;
+    cfg_.hud_offset_y = placed_y_;
+    log_info("render: HUD top reserve %u px (map y=%u..%u)", px, q.y, q.y + q.h);
+    if (q.w != lo_.w || q.h != lo_.h) {
+        remake_layer();
+    } else {
+        lo_.x = (int)q.x;
+        lo_.y = (int)q.y;
+        client_.set(layer_, lo_);
+    }
+}
+
+void MapFeed::set_hud_floor_y(unsigned px)
+{
+    if (px > 200) px = 200;
+    if (cfg_.hud_floor_y == px)
+        return;
+    cfg_.hud_floor_y = px;
+    uint32_t tw = 0, th = 0;
+    if (cfg_.target == "hud" && layer_ && !hosted() && target_size(client_.targets, "hud", &tw, &th)) {
+        const crk::QuadRect q = quad(tw, th);
+        cfg_.hud_offset_x = placed_x_;
+        cfg_.hud_offset_y = placed_y_;
+        log_info("render: HUD bottom reserve %u px (map y=%u..%u)", px, q.y, q.y + q.h);
+        if (q.w != lo_.w || q.h != lo_.h) {
+            remake_layer();
+        } else {
+            lo_.x = (int)q.x;
+            lo_.y = (int)q.y;
+            client_.set(layer_, lo_);
+        }
+    }
+    sync_hud_card();
+}
+
+void MapFeed::set_fps(unsigned fps)
+{
+    if (fps < 5) fps = 5;
+    if (fps > 30) fps = 30;
+    if (cfg_.video.fps == fps)
+        return;
+    cfg_.video.fps = fps;
+    next_send_ms_ = 0;
+    if (!layer_)
+        return;
+    log_info("render: %s frame rate cap %u fps", cfg_.target.c_str(), fps);
+    remake_layer();
+}
+
+void MapFeed::set_hud_map_allowed(bool on)
+{
+    if (hud_map_allowed_ == on)
+        return;
+    hud_map_allowed_ = on;
+    sync_video_visibility();
 }
 
 void MapFeed::set_hud_width(unsigned pct)
@@ -594,6 +1152,11 @@ void MapFeed::poll(int64_t now_ms, short revents)
     send_pending(now_ms);
     if (connected_ && !client_.connected()) {
         connected_ = false;
+        card_layer_ = 0;
+        hud_arrow_layer_ = 0;
+        hud_road_layer_ = 0;
+        hud_eta_layer_ = 0;
+        hud_speed_arrow_layer_ = 0;
         log_warn("render: the cluster renderer went away; reconnecting");
         /* Its hosts went with it: the layer comes back on the feed's own
          * target, and in the host's scene again once it says so. */
@@ -611,6 +1174,7 @@ void MapFeed::poll(int64_t now_ms, short revents)
     }
     show_when_sent();
     sync_card();
+    sync_hud_card();
     count_second(now_ms);
 }
 
@@ -870,6 +1434,23 @@ void MapFeed::show_when_sent()
     sync_card();
 }
 
+void MapFeed::sync_video_visibility()
+{
+    const bool visible = live_ && !frozen_ && picture_ == Picture::Shown && (cfg_.target != "hud" || hud_map_allowed_);
+    if (!layer_ || (lo_.visible || show_due_) == visible)
+        return;
+    show_due_ = visible;
+    if (visible) {
+        if (client_.connected())
+            send_newest();
+        show_when_sent();
+    } else if (lo_.visible) {
+        lo_.visible = false;
+        client_.set(layer_, lo_);
+        sync_card();
+    }
+}
+
 void MapFeed::set_stream(bool live, bool frozen, Picture picture)
 {
     if (live == live_ && frozen == frozen_ && picture == picture_)
@@ -885,19 +1466,7 @@ void MapFeed::set_stream(bool live, bool frozen, Picture picture)
     live_ = live;
     frozen_ = frozen;
     picture_ = picture;
-    const bool visible = live && !frozen && picture == Picture::Shown;
-    if (!layer_ || (lo_.visible || show_due_) == visible)
-        return;
-    show_due_ = visible;
-    if (visible) {
-        if (client_.connected())
-            send_newest();
-        show_when_sent();
-    } else if (lo_.visible) {
-        lo_.visible = false;
-        client_.set(layer_, lo_);
-        sync_card();
-    }
+    sync_video_visibility();
 }
 
 void MapFeed::request_report()

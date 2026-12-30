@@ -93,7 +93,9 @@ std::string status_line(const FeedStatus &s, const TurnCardSetting &card, const 
            ",\"hide_bmw_guidance\":" + (s.guide_hold ? "1" : "0") +
            ",\"guide_disabled\":" + (s.guide_disabled ? "1" : "0") +
            ",\"cluster\":" + (s.cluster ? "1" : "0") +
-           ",\"hud\":" + (s.hud ? "1" : "0") + ",\"hud_state\":" + json_escape(s.hud_state) +
+           ",\"hud\":" + (s.hud ? "1" : "0") +
+           ",\"hud_nav_only\":" + (s.hud_nav_only ? "1" : "0") + ",\"hud_state\":" + json_escape(s.hud_state) +
+           ",\"hud_fps\":" + std::to_string(s.hud_fps) +
            ",\"hud_width_pct\":" + std::to_string(s.hud_width_pct) +
            (s.hud_standard_pct ? ",\"hud_standard_pct\":" + std::to_string(s.hud_standard_pct) : std::string()) +
            (s.hud_max_pct ? ",\"hud_max_pct\":" + std::to_string(s.hud_max_pct) : std::string()) +
@@ -101,6 +103,60 @@ std::string status_line(const FeedStatus &s, const TurnCardSetting &card, const 
            (s.hud_room_x >= 0 ? ",\"hud_room_x\":" + std::to_string(s.hud_room_x) + ",\"hud_room_y\":" + std::to_string(s.hud_room_y)
                               : std::string()) +
            ",\"hud_keep_shown\":" + (s.hud_keep_shown ? "1" : "0") +
+           ",\"hud_map_mode\":" + std::to_string(s.hud_map_mode) +
+           ",\"hud_trigger_m\":" + std::to_string(s.hud_trigger_m) +
+           ",\"hud_zoom\":" + (s.hud_zoom ? "1" : "0") +
+           ",\"hud_zoom_pct\":" + std::to_string(s.hud_zoom_pct) +
+           ",\"hud_crop_left\":" + std::to_string(s.hud_crop_left) +
+           ",\"hud_crop_right\":" + std::to_string(s.hud_crop_right) +
+           ",\"hud_ceil_y\":" + std::to_string(s.hud_ceil_y) +
+           ",\"hud_floor_y\":" + std::to_string(s.hud_floor_y) +
+           ",\"hud_card\":" + (s.hud_card ? "1" : "0") +
+           ",\"hud_show_arrow\":" + (s.hud_show_arrow ? "1" : "0") +
+           ",\"hud_show_road\":" + (s.hud_show_road ? "1" : "0") +
+           ",\"hud_show_eta\":" + (s.hud_show_eta ? "1" : "0") +
+           ",\"hud_show_lanes\":" + (s.hud_show_lanes ? "1" : "0") +
+           ",\"hud_lanes_anchor\":" + std::to_string(s.hud_lanes_anchor) +
+           ",\"hud_card_plate\":" + (s.hud_card_plate ? "1" : "0") +
+           ",\"hud_card_size\":" + std::to_string(s.hud_card_size) +
+           ",\"hud_card_x\":" + std::to_string(s.hud_card_x) +
+           ",\"hud_card_y\":" + std::to_string(s.hud_card_y) +
+           ",\"hud_card_swap\":" + (s.hud_card_swap ? "1" : "0") +
+           ",\"hud_arrow_size\":" + std::to_string(s.hud_arrow_size) +
+           ",\"hud_arrow_x\":" + std::to_string(s.hud_arrow_x) +
+           ",\"hud_arrow_y\":" + std::to_string(s.hud_arrow_y) +
+           ",\"hud_road_size\":" + std::to_string(s.hud_road_size) +
+           ",\"hud_road_x\":" + std::to_string(s.hud_road_x) +
+           ",\"hud_road_y\":" + std::to_string(s.hud_road_y) +
+           ",\"hud_eta_size\":" + std::to_string(s.hud_eta_size) +
+           ",\"hud_eta_x\":" + std::to_string(s.hud_eta_x) +
+           ",\"hud_eta_y\":" + std::to_string(s.hud_eta_y) +
+           ",\"hud_arrow_col\":" + std::to_string(s.hud_arrow_col) +
+           ",\"hud_text_col\":" + std::to_string(s.hud_text_col) +
+           ",\"hud_speed_arrow\":" + (s.hud_speed_arrow ? "1" : "0") +
+           ",\"hud_speed_arrow_size\":" + std::to_string(s.hud_speed_arrow_size) +
+           ",\"hud_speed_arrow_x\":" + std::to_string(s.hud_speed_arrow_x) +
+           ",\"hud_speed_arrow_y\":" + std::to_string(s.hud_speed_arrow_y) +
+           ",\"turn_card_alpha\":" + std::to_string(s.turn_card_alpha) +
+           ",\"turn_card_arrow_col\":" + std::to_string(s.turn_card_arrow_col) +
+           ",\"turn_card_text_col\":" + std::to_string(s.turn_card_text_col) +
+           ",\"turn_card_top_x\":" + std::to_string(s.turn_card_top_x) +
+           ",\"turn_card_top_y\":" + std::to_string(s.turn_card_top_y) +
+           ",\"turn_card_bot_x\":" + std::to_string(s.turn_card_bot_x) +
+           ",\"turn_card_bot_y\":" + std::to_string(s.turn_card_bot_y) +
+           ",\"hud_bg_mode\":" + std::to_string(s.hud_filter.enabled) +
+           ",\"hud_bg_fade\":" + std::to_string(s.hud_filter.fade) +
+           ",\"hud_bg_cut\":" + std::to_string(s.hud_filter.cut) +
+           ",\"hud_bg_detail\":" + std::to_string(s.hud_filter.detail) +
+           ",\"hud_bg_green\":" + std::to_string(s.hud_filter.green) +
+           ",\"hud_bg_warm\":" + std::to_string(s.hud_filter.warm) +
+           ",\"hud_bg_gain\":" + std::to_string(s.hud_filter.gain) +
+           ",\"hud_bg_top\":" + std::to_string(s.hud_filter.top) +
+           ",\"hud_bg_bottom\":" + std::to_string(s.hud_filter.bottom) +
+           ",\"hud_bg_left\":" + std::to_string(s.hud_filter.left) +
+           ",\"hud_bg_right\":" + std::to_string(s.hud_filter.right) +
+           ",\"hud_popup_active\":" + (s.hud_popup_active ? "1" : "0") +
+           ",\"hud_preview\":" + (s.hud_preview ? "1" : "0") +
            (s.state == "native" ? std::string() : ",\"turn_card\":" + json_escape(card.name()) +
             ",\"turn_card_size_pct\":" + std::to_string(card.size_pct())) +
            (card.offers_phone() ? (card.phone() ? ",\"carplay_card\":1" : ",\"carplay_card\":0") : "") +
@@ -129,7 +185,7 @@ public:
         auto pct = msg.find("hud_width_pct");
         auto hx = msg.find("hud_x"), hy = msg.find("hud_y"), on = msg.find("on");
         auto keep = msg.find("hud_keep_shown");
-        if (id8_ && cmd != "hud" && cmd != "cluster") return;
+        if (id8_ && cmd != "hud" && cmd != "cluster" && cmd != "hud_extra" && cmd != "hud_preview") return;
         if (cmd == "guide" && hide != msg.end() && guide_->set(hide->second)) {
             log_info("guide: BMW's turn box %s while the map shows", guide_->hide() ? "hidden" : "shown");
             feeds_->set_guide_hold(guide_->hide());
@@ -138,6 +194,32 @@ public:
             feeds_->set_turn_card(card_->mode() != TurnCardSetting::Off, card_->mode() == TurnCardSetting::Top);
         } else if (cmd == "turn_card_size" && msg.count("pct") && card_->set_size(msg.at("pct"), now_ms())) {
             feeds_->set_turn_card_size(card_->size_pct());
+        } else if (cmd == "hud_extra") {
+            if (msg.count("rem_dist"))
+                extra_rem_dist_ = msg.at("rem_dist");
+            if (msg.count("rem_time"))
+                extra_rem_time_ = msg.at("rem_time");
+            if (msg.count("lanes"))
+                extra_lanes_ = msg.at("lanes");
+            show_maneuver();
+        } else if (cmd == "hud_preview") {
+            const bool want = msg.count("on") && msg.at("on") == "1";
+            hud_preview_ = want;
+            hud_preview_until_ms_ = want ? now_ms() + 20000 : 0;
+            if (want) {
+                Maneuver m;
+                m.kind = Maneuver::UTurn;
+                m.distance = msg.count("distance") ? msg.at("distance") : "113 m";
+                m.distance_m = parse_distance_metres(m.distance);
+                m.road = msg.count("road") ? msg.at("road") : "\xe8\xbf\x9b\xe5\x85\xa5 \xe9\x87\x91\xe8\xb0\xb7\xe5\x8c\x97\xe8\xb7\xaf";
+                m.arrival = msg.count("arrival") ? msg.at("arrival") : "14:25";
+                m.remaining = msg.count("remaining") ? msg.at("remaining") : "18 \xe5\x88\x86\xe9\x92\x9f";
+                m.remaining_dist = msg.count("rem_dist") ? msg.at("rem_dist") : "12.6 km";
+                m.lanes = msg.count("lanes") ? msg.at("lanes") : "S|U*|LU*";
+                preview_maneuver_ = m;
+            }
+            feeds_->set_hud_preview(want, now_ms());
+            show_maneuver();
         } else if (cmd == "maneuver" && msg.count("kind")) {
             /* a manoeuvre for the turn card, the app's example: shown over
              * the navigation's until kind none comes, or for
@@ -150,6 +232,12 @@ public:
                     m.distance = msg.at("distance");
                 if (msg.count("road"))
                     m.road = msg.at("road");
+                if (msg.count("arrival"))
+                    m.arrival = msg.at("arrival");
+                if (msg.count("remaining"))
+                    m.remaining = msg.at("remaining");
+                if (msg.count("rem_dist"))
+                    m.remaining_dist = msg.at("rem_dist");
                 if (msg.count("exit"))
                     m.exit_deg = (int)std::strtol(msg.at("exit").c_str(), nullptr, 10) % 360;
                 choice_.set_example(m, now_ms(), msg.count("if_idle") && msg.at("if_idle") == "1");
@@ -166,15 +254,26 @@ public:
                 feeds_->set_cluster(on->second == "1");
             else if (on->second == "0")
                 log_warn("cluster: iDrive 8's cluster draws the map itself; it stays on");
-        } else if (cmd == "hud" && (on != msg.end() || pct != msg.end() || hx != msg.end() || hy != msg.end() ||
-                                    keep != msg.end())) {
+        } else if (cmd == "hud") {
+            bool handled = false;
+            auto get_long = [&](const char *k, long *out) -> bool {
+                auto it = msg.find(k);
+                if (it == msg.end()) return false;
+                char *end = nullptr;
+                const long v = std::strtol(it->second.c_str(), &end, 10);
+                if (it->second.empty() || *end) return false;
+                *out = v;
+                return true;
+            };
             if (on != msg.end()) {
+                handled = true;
                 if (on->second == "0" || on->second == "1")
                     feeds_->set_hud(on->second == "1");
                 else
                     log_warn("hud: on must be 0 or 1, not %s", on->second.c_str());
             }
             if (pct != msg.end()) {
+                handled = true;
                 const long v = std::strtol(pct->second.c_str(), nullptr, 10);
                 if (v == 0 || (v >= 20 && v <= 100)) {
                     log_info("hud: map %ld%% wide", v);
@@ -185,6 +284,7 @@ public:
             }
             /* and where it is: moved from the centre, in HUD pixels (-800..800 each; held inside the HUD) */
             if (hx != msg.end() || hy != msg.end()) {
+                handled = true;
                 const long x = hx != msg.end() ? std::strtol(hx->second.c_str(), nullptr, 10) : feeds_->hud_offset_x();
                 const long y = hy != msg.end() ? std::strtol(hy->second.c_str(), nullptr, 10) : feeds_->hud_offset_y();
                 if (x >= -800 && x <= 800 && y >= -800 && y <= 800) {
@@ -196,11 +296,158 @@ public:
             }
             /* and whether it stays shown over BMW's pop-ups */
             if (!id8_ && keep != msg.end()) {
+                handled = true;
                 if (keep->second == "0" || keep->second == "1")
                     feeds_->set_hud_keep_shown(keep->second == "1");
                 else
                     log_warn("hud: hud_keep_shown must be 0 or 1, not %s", keep->second.c_str());
             }
+            long val = 0;
+            if (get_long("hud_nav_only", &val) && (val == 0 || val == 1)) { handled = true; feeds_->set_hud_nav_only(val == 1); }
+            if (get_long("hud_map_mode", &val) && val >= 0 && val <= 2) { handled = true; feeds_->set_hud_map_mode((int)val); }
+            if (get_long("hud_trigger_m", &val) && val >= 50 && val <= 2000) { handled = true; feeds_->set_hud_trigger_m((int)val); }
+            if (get_long("hud_zoom", &val) && (val == 0 || val == 1)) { handled = true; feeds_->set_hud_zoom(val == 1); }
+            if (get_long("hud_zoom_pct", &val) && val >= 110 && val <= 220) { handled = true; feeds_->set_hud_zoom_pct((unsigned)val); }
+            if (get_long("hud_crop_left", &val) && val >= 0 && val <= 45) { handled = true; feeds_->set_hud_crop_left((unsigned)val); }
+            if (get_long("hud_crop_right", &val) && val >= 0 && val <= 45) { handled = true; feeds_->set_hud_crop_right((unsigned)val); }
+            if (get_long("hud_ceil_y", &val) && val >= 0 && val <= 240) { handled = true; feeds_->set_hud_ceil_y((unsigned)val); }
+            if (get_long("hud_floor_y", &val) && val >= 0 && val <= 200) { handled = true; feeds_->set_hud_floor_y((unsigned)val); }
+            if (get_long("hud_fps", &val) && val >= 5 && val <= 30) { handled = true; feeds_->set_hud_fps((unsigned)val); }
+            if (get_long("hud_card", &val) && (val == 0 || val == 1)) { handled = true; feeds_->set_hud_card(val == 1); }
+            if (get_long("hud_show_arrow", &val) && (val == 0 || val == 1)) { handled = true; feeds_->set_hud_show_arrow(val == 1); }
+            if (get_long("hud_show_road", &val) && (val == 0 || val == 1)) { handled = true; feeds_->set_hud_show_road(val == 1); }
+            if (get_long("hud_show_eta", &val) && (val == 0 || val == 1)) { handled = true; feeds_->set_hud_show_eta(val == 1); }
+            if (get_long("hud_show_lanes", &val) && (val == 0 || val == 1)) { handled = true; feeds_->set_hud_show_lanes(val == 1); }
+            if (get_long("hud_lanes_anchor", &val) && (val == 0 || val == 1)) { handled = true; feeds_->set_hud_lanes_anchor((unsigned)val); }
+            if (get_long("hud_card_plate", &val) && (val == 0 || val == 1)) { handled = true; feeds_->set_hud_card_plate(val == 1); }
+            if (get_long("hud_card_size", &val) && val >= 75 && val <= 150) { handled = true; feeds_->set_hud_card_size((unsigned)val); }
+            if (msg.count("hud_card_x") || msg.count("hud_card_y")) {
+                long cx = feeds_->hud_card_x(), cy = feeds_->hud_card_y();
+                get_long("hud_card_x", &cx);
+                get_long("hud_card_y", &cy);
+                if (cx >= -400 && cx <= 400 && cy >= -240 && cy <= 480) {
+                    handled = true;
+                    feeds_->set_hud_card_offset((int)cx, (int)cy);
+                }
+            }
+            if (get_long("hud_card_swap", &val) && (val == 0 || val == 1)) {
+                handled = true;
+                feeds_->set_hud_card_swap(val == 1);
+            }
+            if (get_long("hud_arrow_size", &val) && val >= 75 && val <= 200) {
+                handled = true;
+                feeds_->set_hud_arrow_size((unsigned)val);
+            }
+            if (msg.count("hud_arrow_x") || msg.count("hud_arrow_y")) {
+                long ax = feeds_->hud_arrow_x(), ay = feeds_->hud_arrow_y();
+                get_long("hud_arrow_x", &ax);
+                get_long("hud_arrow_y", &ay);
+                if (ax >= -400 && ax <= 560 && ay >= -240 && ay <= 480) {
+                    handled = true;
+                    feeds_->set_hud_arrow_offset((int)ax, (int)ay);
+                }
+            }
+            if (get_long("hud_road_size", &val) && val >= 75 && val <= 150) {
+                handled = true;
+                feeds_->set_hud_road_size((unsigned)val);
+            }
+            if (msg.count("hud_road_x") || msg.count("hud_road_y")) {
+                long rx = feeds_->hud_road_x(), ry = feeds_->hud_road_y();
+                get_long("hud_road_x", &rx);
+                get_long("hud_road_y", &ry);
+                if (rx >= -480 && rx <= 480 && ry >= -240 && ry <= 480) {
+                    handled = true;
+                    feeds_->set_hud_road_offset((int)rx, (int)ry);
+                }
+            }
+            if (get_long("hud_eta_size", &val) && val >= 75 && val <= 150) {
+                handled = true;
+                feeds_->set_hud_eta_size((unsigned)val);
+            }
+            if (msg.count("hud_eta_x") || msg.count("hud_eta_y")) {
+                long ex = feeds_->hud_eta_x(), ey = feeds_->hud_eta_y();
+                get_long("hud_eta_x", &ex);
+                get_long("hud_eta_y", &ey);
+                if (ex >= -640 && ex <= 480 && ey >= -240 && ey <= 480) {
+                    handled = true;
+                    feeds_->set_hud_eta_offset((int)ex, (int)ey);
+                }
+            }
+            if (get_long("hud_arrow_col", &val) && val >= 0 && val <= 5) {
+                handled = true;
+                feeds_->set_hud_arrow_col((unsigned)val);
+            }
+            if (get_long("hud_text_col", &val) && val >= 0 && val <= 5) {
+                handled = true;
+                feeds_->set_hud_text_col((unsigned)val);
+            }
+            if (get_long("hud_speed_arrow", &val) && (val == 0 || val == 1)) {
+                handled = true;
+                feeds_->set_hud_speed_arrow(val == 1);
+            }
+            if (get_long("hud_speed_arrow_size", &val) && val >= 60 && val <= 160) {
+                handled = true;
+                feeds_->set_hud_speed_arrow_size((unsigned)val);
+            }
+            if (msg.count("hud_speed_arrow_x") || msg.count("hud_speed_arrow_y")) {
+                long sx = feeds_->hud_speed_arrow_x(), sy = feeds_->hud_speed_arrow_y();
+                get_long("hud_speed_arrow_x", &sx);
+                get_long("hud_speed_arrow_y", &sy);
+                if (sx >= -400 && sx <= 400 && sy >= -420 && sy <= 420) {
+                    handled = true;
+                    feeds_->set_hud_speed_arrow_offset((int)sx, (int)sy);
+                }
+            }
+            if (get_long("turn_card_alpha", &val) && val >= 0 && val <= 100) {
+                handled = true;
+                feeds_->set_turn_card_alpha((unsigned)val);
+            }
+            if (get_long("turn_card_arrow_col", &val) && val >= 0 && val <= 5) {
+                handled = true;
+                feeds_->set_turn_card_arrow_col((unsigned)val);
+            }
+            if (get_long("turn_card_text_col", &val) && val >= 0 && val <= 5) {
+                handled = true;
+                feeds_->set_turn_card_text_col((unsigned)val);
+            }
+            if (msg.count("turn_card_top_x") || msg.count("turn_card_top_y")) {
+                long tx = feeds_->turn_card_top_x(), ty = feeds_->turn_card_top_y();
+                get_long("turn_card_top_x", &tx);
+                get_long("turn_card_top_y", &ty);
+                if (tx >= -320 && tx <= 320 && ty >= -160 && ty <= 240) {
+                    handled = true;
+                    feeds_->set_turn_card_top_offset((int)tx, (int)ty);
+                }
+            }
+            if (msg.count("turn_card_bot_x") || msg.count("turn_card_bot_y")) {
+                long bx = feeds_->turn_card_bot_x(), by = feeds_->turn_card_bot_y();
+                get_long("turn_card_bot_x", &bx);
+                get_long("turn_card_bot_y", &by);
+                if (bx >= -320 && bx <= 320 && by >= -240 && by <= 160) {
+                    handled = true;
+                    feeds_->set_turn_card_bot_offset((int)bx, (int)by);
+                }
+            }
+            HudFilter f = feeds_->hud_filter();
+            bool f_changed = false;
+            if (get_long("hud_bg_mode", &val) && val >= 0 && val <= 2) { f.enabled = (int)val; f_changed = true; }
+            if (get_long("hud_bg_fade", &val) && val >= 0 && val <= 100) { f.fade = (int)val; f_changed = true; }
+            if (get_long("hud_bg_cut", &val) && val >= 120 && val <= 245) { f.cut = (int)val; f_changed = true; }
+            if (get_long("hud_bg_detail", &val) && val >= 0 && val <= 100) { f.detail = (int)val; f_changed = true; }
+            if (get_long("hud_bg_green", &val) && val >= 0 && val <= 100) { f.green = (int)val; f_changed = true; }
+            if (get_long("hud_bg_warm", &val) && val >= 0 && val <= 100) { f.warm = (int)val; f_changed = true; }
+            if (get_long("hud_bg_gain", &val) && val >= 70 && val <= 140) { f.gain = (int)val; f_changed = true; }
+            if (get_long("hud_bg_top", &val) && val >= 0 && val <= 120) { f.top = (int)val; f_changed = true; }
+            if (get_long("hud_bg_bottom", &val) && val >= 0 && val <= 120) { f.bottom = (int)val; f_changed = true; }
+            if (get_long("hud_bg_left", &val) && val >= 0 && val <= 120) { f.left = (int)val; f_changed = true; }
+            if (get_long("hud_bg_right", &val) && val >= 0 && val <= 120) { f.right = (int)val; f_changed = true; }
+            if (get_long("hud_bg_side", &val) && val >= 0 && val <= 120) { f.left = f.right = (int)val; f_changed = true; }
+            if (f_changed) {
+                handled = true;
+                feeds_->set_hud_filter(f);
+            }
+            if (!handled)
+                log_warn("control: unknown or malformed command %s", cmd.c_str());
         } else {
             log_warn("control: unknown or malformed command %s", cmd.c_str());
         }
@@ -230,6 +477,11 @@ public:
     {
         card_->tick(now);
         const bool yielded = choice_.set_guiding(guiding);
+        if (hud_preview_ && now >= hud_preview_until_ms_) {
+            hud_preview_ = false;
+            feeds_->set_hud_preview(false, now);
+            show_maneuver();
+        }
         if (choice_.expire(now) || yielded) {
             log_info("turn card: the app's example ends");
             show_maneuver();
@@ -258,15 +510,37 @@ public:
     }
 
 private:
-    /* The card shows the app's example while it lasts, the navigation's
-     * manoeuvre otherwise (card_choice.h). */
-    void show_maneuver() { feeds_->set_maneuver(choice_.shown()); }
+    /* The card shows the HUD preview while active, else the app's example
+     * while it lasts, else the navigation's manoeuvre merged with bus extras. */
+    void show_maneuver()
+    {
+        if (hud_preview_) {
+            feeds_->set_maneuver(preview_maneuver_);
+            return;
+        }
+        Maneuver m = choice_.shown();
+        if (m.kind != Maneuver::None) {
+            if (m.remaining_dist.empty() && !extra_rem_dist_.empty())
+                m.remaining_dist = extra_rem_dist_;
+            if (m.remaining.empty() && !extra_rem_time_.empty())
+                m.remaining = extra_rem_time_;
+            if (m.lanes.empty() && !extra_lanes_.empty())
+                m.lanes = extra_lanes_;
+        }
+        feeds_->set_maneuver(m);
+    }
 
     MapFeeds *feeds_;
     GuideSetting *guide_;
     bool id8_;
     TurnCardSetting *card_;
     CardChoice choice_;
+    std::string extra_rem_dist_;
+    std::string extra_rem_time_;
+    std::string extra_lanes_;
+    bool hud_preview_ = false;
+    int64_t hud_preview_until_ms_ = 0;
+    Maneuver preview_maneuver_;
     Control *control_ = nullptr;
     std::string test_layout_;
     uint64_t log_seq_ = 0;
@@ -498,10 +772,24 @@ int serve(Config cfg)
         {"dirty_threshold", 0, 64}, {"dirty_settle_ms", 0, 3600000}, {"tex_level_bits", 0, 3},
         {"target_fps", 0, 60},      {"picture_fps", 0, 60},          {"pan_blocks", 0, 1},
         {"stall_ms", 1000, 600000},
-        {"cluster", 0, 1},          {"hud", 0, 1},                   {"hud_fps", 1, 30},
+        {"cluster", 0, 1},          {"hud", 0, 1},                   {"hud_nav_only", 0, 1},      {"hud_fps", 1, 30},
         {"hud_width_pct", 0, 100},  {"hud_offset_x", -800, 800},     {"hud_offset_y", -800, 800},
         {"hud_scale_down", 0, 1},   {"hud_round_corners", 0, 1},     {"hud_black_background", 0, 1},
         {"hud_keep_shown", 0, 1},
+        {"hud_map_mode", 0, 2},     {"hud_trigger_m", 50, 2000},     {"hud_zoom", 0, 1},          {"hud_zoom_pct", 110, 220}, {"hud_crop_left", 0, 45}, {"hud_crop_right", 0, 45}, {"hud_ceil_y", 0, 240}, {"hud_floor_y", 0, 200},
+        {"hud_card", 0, 1},         {"hud_show_arrow", 0, 1},        {"hud_show_road", 0, 1},
+        {"hud_show_eta", 0, 1},     {"hud_show_lanes", 0, 1},        {"hud_lanes_anchor", 0, 1},      {"hud_card_plate", 0, 1},        {"hud_card_size", 75, 150},
+        {"hud_card_x", -400, 400},  {"hud_card_y", -240, 480},       {"hud_card_swap", 0, 1},
+        {"hud_arrow_size", 75, 200},{"hud_arrow_x", -400, 560},      {"hud_arrow_y", -240, 480},
+        {"hud_road_size", 75, 150}, {"hud_road_x", -480, 480},       {"hud_road_y", -240, 480},
+        {"hud_eta_size", 75, 150},  {"hud_eta_x", -640, 480},        {"hud_eta_y", -240, 480},        {"hud_lanes", 0, 1},
+        {"hud_arrow_col", 0, 5},    {"hud_text_col", 0, 5},
+        {"hud_speed_arrow", 0, 1},  {"hud_speed_arrow_size", 60, 160}, {"hud_speed_arrow_x", -400, 400}, {"hud_speed_arrow_y", -420, 420},
+        {"turn_card_alpha", 0, 100},{"turn_card_arrow_col", 0, 5},   {"turn_card_text_col", 0, 5},{"turn_card_top_x", -320, 320},  {"turn_card_top_y", -160, 240},
+        {"turn_card_bot_x", -320, 320}, {"turn_card_bot_y", -240, 160},
+        {"hud_bg_mode", 0, 2},      {"hud_bg_fade", 0, 100},         {"hud_bg_cut", 120, 245},
+        {"hud_bg_detail", 0, 100},  {"hud_bg_green", 0, 100},        {"hud_bg_warm", 0, 100},
+        {"hud_bg_gain", 70, 140},   {"hud_bg_top", 0, 120},          {"hud_bg_bottom", 0, 120},   {"hud_bg_left", 0, 120},     {"hud_bg_right", 0, 120},   {"hud_bg_side", 0, 120},
         {"freeze_ms", 0, 600000},   {"freeze_min_fps", 1, 60},       {"alt_screen_port", 0, 65535},
         {"idle_ms", 1000, 600000},  {"blank_ms", 1000, 600000},
         {"alt_screen_uid", 0, 4294967294L}, {"gpu_copy", 0, 1},   {"hosted_vpp_scale", 0, 1},
@@ -555,6 +843,59 @@ int serve(Config cfg)
     fc.scale_down = cfg.num("hud_scale_down") != 0;
     fc.hud_round_corners = cfg.num("hud_round_corners") != 0;
     fc.hud_black_background = cfg.num("hud_black_background") != 0;
+    fc.hud_map_mode = (int)cfg.num("hud_map_mode");
+    fc.hud_nav_only = cfg.num("hud_nav_only") != 0;
+    fc.hud_trigger_m = (int)cfg.num("hud_trigger_m");
+    fc.hud_zoom = cfg.num("hud_zoom") != 0;
+    fc.hud_zoom_pct = (unsigned)cfg.num("hud_zoom_pct");
+    fc.hud_crop_left = (unsigned)cfg.num("hud_crop_left");
+    fc.hud_crop_right = (unsigned)cfg.num("hud_crop_right");
+    fc.hud_ceil_y = (unsigned)cfg.num("hud_ceil_y");
+    fc.hud_floor_y = (unsigned)cfg.num("hud_floor_y");
+    fc.hud_card = cfg.num("hud_card") != 0;
+    fc.hud_show_arrow = cfg.num("hud_show_arrow") != 0;
+    fc.hud_show_road = cfg.num("hud_show_road") != 0;
+    fc.hud_show_eta = cfg.num("hud_show_eta") != 0;
+    fc.hud_show_lanes = cfg.num("hud_show_lanes") != 0;
+    fc.hud_lanes_anchor = (unsigned)cfg.num("hud_lanes_anchor");
+    fc.hud_card_plate = cfg.num("hud_card_plate") != 0;
+    fc.hud_card_size = (unsigned)cfg.num("hud_card_size");
+    fc.hud_card_x = (int)cfg.num("hud_card_x");
+    fc.hud_card_y = (int)cfg.num("hud_card_y");
+    fc.hud_card_swap = cfg.num("hud_card_swap") != 0;
+    fc.hud_arrow_size = (unsigned)cfg.num("hud_arrow_size");
+    fc.hud_arrow_x = (int)cfg.num("hud_arrow_x");
+    fc.hud_arrow_y = (int)cfg.num("hud_arrow_y");
+    fc.hud_road_size = (unsigned)cfg.num("hud_road_size");
+    fc.hud_road_x = (int)cfg.num("hud_road_x");
+    fc.hud_road_y = (int)cfg.num("hud_road_y");
+    fc.hud_eta_size = (unsigned)cfg.num("hud_eta_size");
+    fc.hud_eta_x = (int)cfg.num("hud_eta_x");
+    fc.hud_eta_y = (int)cfg.num("hud_eta_y");
+    fc.hud_arrow_col = (unsigned)cfg.num("hud_arrow_col");
+    fc.hud_text_col = (unsigned)cfg.num("hud_text_col");
+    fc.hud_speed_arrow = false;
+    fc.hud_speed_arrow_size = (unsigned)cfg.num("hud_speed_arrow_size");
+    fc.hud_speed_arrow_x = (int)cfg.num("hud_speed_arrow_x");
+    fc.hud_speed_arrow_y = (int)cfg.num("hud_speed_arrow_y");
+    fc.turn_card_alpha = (unsigned)cfg.num("turn_card_alpha");
+    fc.turn_card_arrow_col = (unsigned)cfg.num("turn_card_arrow_col");
+    fc.turn_card_text_col = (unsigned)cfg.num("turn_card_text_col");
+    fc.turn_card_top_x = (int)cfg.num("turn_card_top_x");
+    fc.turn_card_top_y = (int)cfg.num("turn_card_top_y");
+    fc.turn_card_bot_x = (int)cfg.num("turn_card_bot_x");
+    fc.turn_card_bot_y = (int)cfg.num("turn_card_bot_y");
+    fc.hud_filter.enabled = (int)cfg.num("hud_bg_mode");
+    fc.hud_filter.fade = (int)cfg.num("hud_bg_fade");
+    fc.hud_filter.cut = (int)cfg.num("hud_bg_cut");
+    fc.hud_filter.detail = (int)cfg.num("hud_bg_detail");
+    fc.hud_filter.green = (int)cfg.num("hud_bg_green");
+    fc.hud_filter.warm = (int)cfg.num("hud_bg_warm");
+    fc.hud_filter.gain = (int)cfg.num("hud_bg_gain");
+    fc.hud_filter.top = (int)cfg.num("hud_bg_top");
+    fc.hud_filter.bottom = (int)cfg.num("hud_bg_bottom");
+    fc.hud_filter.left = (int)cfg.num("hud_bg_left");
+    fc.hud_filter.right = (int)cfg.num("hud_bg_right");
     fc.vpp_scale = cfg.num("hosted_vpp_scale") == 1;
     if (fc.vpp_scale)
         log_info("hosted_vpp_scale: a host's part of the map is cropped and scaled by VPP, on the GPU");
@@ -706,8 +1047,10 @@ int serve(Config cfg)
         if (guided && guidance.take(&next))   /* each pass: it also subscribes once due */
             server.set_guided(next);
         const int64_t now = now_ms();
+        const bool guiding_now = guided && (guidance.guiding() == 1 || guidance.on_hook());
         server.tick(now, guided && guidance.guiding() == 1);
         feed.set_bmw_route(guided && guidance.bmw_route());
+        feed.set_nav_guiding(guiding_now, now);
         /* Hosts choose their own layout. A HUD on its own keeps the map alone. */
         const bool phone = card.phone() && feed.cluster() && !feed.cluster()->hosted();
         if (!id8) layouts.tick(now, server.test_layout().empty() ? feed.host_layout() : server.test_layout(), phone, &producer);

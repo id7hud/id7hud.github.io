@@ -323,9 +323,8 @@ class ProfileSync extends EventEmitter {
         }
         if (this._read && typeof this._read.onSubscribed === 'function') {
             this._read.onSubscribed(() => {
-                if (!this._stopped && !this._polling && !this._loading && this._failed === 0) {
-                    this._schedule(false);
-                }
+                // A switch between the getter and registration may send no event.
+                if (!this._stopped) this._poll(false);
             });
         }
     }

@@ -112,6 +112,28 @@
                 <property id="2" value="1"/>
                 <property id="3" value="3"/>
             </component>
+            <component id="101" type="valueList" widget="LT_ValueList_Regular">
+                <property id="2" value="1"/>
+                <property id="3" value="3"/>
+                <property id="4" value="70"/>
+            </component>
+            <component id="102" type="valueList" widget="LT_ValueList_Regular">
+                <property id="2" value="1"/>
+                <property id="3" value="3"/>
+                <property id="4" value="70"/>
+            </component>
+            <component id="103" type="checkBox" widget="LT_CheckBox_2Row_1TextDyn">
+                <property id="2" value="1"/>
+                <property id="3" value="3"/>
+            </component>
+            <component id="104" type="checkBox" widget="LT_CheckBox_2Row_1TextDyn">
+                <property id="2" value="1"/>
+                <property id="3" value="3"/>
+            </component>
+            <component id="106" type="button" widget="LT_Button_2Row_1TextDyn">
+                <property id="2" value="1"/>
+                <property id="3" value="3"/>
+            </component>
             <component id="72" type="separator">
                 <property id="2" value="1"/>
             </component>
@@ -242,6 +264,40 @@
                 <property id="2" value="0"/>
                 <property id="3" value="3"/>
             </component>
+        </layoutGroup>
+    </container>
+    <container id="3" type="state" widget="LT_State_Regular_ContentHidden">
+        <property id="9" value="1"/>
+        <property id="4" value="111"/>
+        <layoutGroup id="500" name="Titlebar">
+            <component id="110" type="title">
+                <property id="2" value="1"/>
+            </component>
+        </layoutGroup>
+        <layoutGroup id="550" name="ContentPreview">
+            <component id="111" type="preview" widget="LT_PreviewTable_1Graphic_1TextBottom"/>
+        </layoutGroup>
+        <layoutGroup id="600" name="List">
+            <property id="3" value="1"/>
+            <component id="112" type="button" widget="LT_Button_2Row_1TextDyn"><property id="2" value="1"/><property id="3" value="3"/></component>
+            <component id="113" type="valueList" widget="LT_ValueList_Regular"><property id="2" value="1"/><property id="3" value="3"/>
+                <property id="4" value="111"/></component>
+            <component id="114" type="slider" widget="LT_Slider_LeftJustified_Fill_Steps"><property id="2" value="1"/><property id="3" value="3"/></component>
+            <component id="115" type="slider" widget="LT_Slider_LeftJustified_Fill_Steps"><property id="2" value="1"/><property id="3" value="3"/></component>
+            <component id="116" type="slider" widget="LT_Slider_LeftJustified_Fill_Steps"><property id="2" value="1"/><property id="3" value="3"/></component>
+            <component id="117" type="slider" widget="LT_Slider_LeftJustified_Fill_Steps"><property id="2" value="1"/><property id="3" value="3"/></component>
+            <component id="118" type="slider" widget="LT_Slider_LeftJustified_Fill_Steps"><property id="2" value="1"/><property id="3" value="3"/></component>
+            <component id="119" type="slider" widget="LT_Slider_LeftJustified_Fill_Steps"><property id="2" value="1"/><property id="3" value="3"/></component>
+            <component id="120" type="slider" widget="LT_Slider_LeftJustified_Fill_Steps"><property id="2" value="1"/><property id="3" value="3"/></component>
+            <component id="121" type="checkBox" widget="LT_CheckBox_2Row_1TextDyn"><property id="2" value="1"/><property id="3" value="3"/></component>
+            <component id="122" type="slider" widget="LT_Slider_LeftJustified_Fill_Steps"><property id="2" value="1"/><property id="3" value="3"/></component>
+            <component id="123" type="label" widget="LT_Label_2Row_1TextDyn"><property id="2" value="1"/><property id="3" value="0"/></component>
+            <component id="124" type="button" widget="LT_Button_2Row_1TextDyn"><property id="2" value="1"/><property id="3" value="3"/></component>
+            <component id="125" type="button" widget="LT_Button_2Row_1TextDyn"><property id="2" value="1"/><property id="3" value="3"/></component>
+            <component id="126" type="button" widget="LT_Button_2Row_1TextDyn"><property id="2" value="1"/><property id="3" value="3"/></component>
+            <component id="127" type="button" widget="LT_Button_2Row_1TextDyn"><property id="2" value="1"/><property id="3" value="3"/></component>
+            <component id="128" type="button" widget="LT_Button_2Row_1TextDyn"><property id="2" value="1"/><property id="3" value="3"/></component>
+            <component id="129" type="button" widget="LT_Button_2Row_1TextDyn"><property id="2" value="1"/><property id="3" value="3"/></component>
         </layoutGroup>
     </container>
 </application>

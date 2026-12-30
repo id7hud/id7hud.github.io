@@ -79,6 +79,25 @@
         "currentUserOnChange"
       ]
     },
+    "de.bmw.infotainment.controlelements.FrontCCU": {
+      "instances": [
+        "1"
+      ],
+      "attributes": {
+        "statusRotaryEncoderState": "rs"
+      }
+    },
+    "de.bmw.infotainment.navigation.guiding.Guidance": {
+      "instances": [
+        "Main_Instance"
+      ],
+      "attributes": {
+        "guidanceState": "rs",
+        "guidingProvider": "rs",
+        "finalDestinationInfo": "rs",
+        "nextDestinationInfo": "rs"
+      }
+    },
     "de.bmw.infotainment.hmi.entrypoint2.EntryPoint2": "*",
     "de.bmw.infotainment.hmi.entrypoint2.EntryPointManager2": "*",
     "de.bmw.infotainment.hmi.remote2.RemoteHmi2": "*",

@@ -41,6 +41,54 @@ const MAIN = {
     wocHudUp: { image: 'hud-up', text: MOVE },
     wocHudDown: { image: 'hud-down', text: MOVE },
     wocHudCentre: { image: 'hud-centre', text: 'Move the map back to the middle of the HUD without changing its size.' },
+    wocHudMapMode: {
+        image: 'hud',
+        text: 'Choose whether the HUD map stays on continuously or pops up near junctions.',
+        choices: [
+            { label: 'Always show map', image: 'hud', text: 'Keep the de-backgrounded map on the HUD throughout your drive.' },
+            { label: 'Pop up near junctions', image: 'hud', text: 'Show only the guidance arrow and road while cruising, and pop up the map near junctions.' },
+            { label: 'Guidance bar only', image: 'card-top', text: 'Show only the turn arrow, road and ETA on the HUD.' }
+        ]
+    },
+    wocHudTrigger: {
+        image: 'hud-size',
+        text: 'Distance before a junction at which the HUD map pops up automatically.',
+        choices: [
+            { label: '150 m', image: 'hud-size', text: 'Pop up the HUD map within 150 m of a junction.' },
+            { label: '250 m', image: 'hud-size', text: 'Pop up the HUD map within 250 m of a junction.' },
+            { label: '350 m', image: 'hud-size', text: 'Pop up the HUD map within 350 m of a junction.' },
+            { label: '500 m', image: 'hud-size', text: 'Pop up the HUD map within 500 m of a junction.' },
+            { label: '700 m', image: 'hud-size', text: 'Pop up the HUD map within 700 m of a junction.' }
+        ]
+    },
+    wocHudZoom: { image: 'zoom', text: 'Crop and enlarge the road ahead around your car on the HUD map.' },
+    wocHudCard: { image: 'card-top', text: 'Show turn arrow, road name, remaining distance and arrival time on the HUD.' },
+    wocHudAdvBtn: { image: 'hud', text: 'Adjust day/night HUD background removal, top feathering and guidance bar layout.' },
+    wocHudPreview: { image: 'example', text: 'Show a live HUD guidance and map filter preview for 20 seconds while parked.' },
+    wocHudBgMode: {
+        image: 'auto',
+        text: 'Remove daytime and nighttime map backgrounds on the HUD using true black (Y=0).',
+        choices: [
+            { label: 'Off', image: 'off', text: 'Disable day/night background filter (legacy night-only mode).' },
+            { label: 'Auto (Day & Night)', image: 'auto', text: 'Automatically remove sky, buildings, grass and grey background day and night.' },
+            { label: 'Custom', image: 'night', text: 'Fine-tune background removal strength, thresholds and top edge feathering.' }
+        ]
+    },
+    wocHudBgFade: { image: 'hud', text: 'Strength of background suppression (100% makes map background fully transparent).' },
+    wocHudBgTop: { image: 'hud-up', text: 'Softly fade only the top edge of the HUD map into the windscreen.' },
+    wocHudBgCut: { image: 'hud', text: 'Lower to show more roads; raise to reject brighter buildings and ground.' },
+    wocHudBgDetail: { image: 'hud', text: 'Enhance narrow lane markings, arrows and zebra crossings.' },
+    wocHudBgGreen: { image: 'hud', text: 'Retention strength for green route lines while removing parks.' },
+    wocHudBgWarm: { image: 'hud', text: 'Retention strength for red/orange traffic and signals.' },
+    wocHudBgGain: { image: 'hud', text: 'Boost or soften HUD line brightness.' },
+    wocHudCardPlate: { image: 'card-top', text: 'Leave off for pure floating HUD text; turn on for a dark translucent plate.' },
+    wocHudCardSize: { image: 'hud-size', text: 'Resize the HUD guidance bar (75–150%).' },
+    wocHudCardLeft: { image: 'hud-left', text: MOVE },
+    wocHudCardRight: { image: 'hud-right', text: MOVE },
+    wocHudCardUp: { image: 'hud-up', text: MOVE },
+    wocHudCardDown: { image: 'hud-down', text: MOVE },
+    wocHudCardCentre: { image: 'hud-centre', text: 'Centre the HUD guidance bar back to its default position.' },
+    wocHudReset: { image: 'restart', text: 'Restore default G38 HUD background removal and guidance settings.' },
     wocEnable: { image: 'phone-patch', text: 'Restore or update the CarPlay map. Restart iDrive if prompted.' },
     wocDisable: { image: 'phone-unpatch', text: 'The CarPlay map stays off after updates until you choose Patch again.' },
     wocCpColours: {

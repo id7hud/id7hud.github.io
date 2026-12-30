@@ -93,18 +93,69 @@ inline uint32_t travel_seconds(const uint8_t *p, size_t n)
  * time of 0 or more than kMaxTravelSeconds. "min" and "h" stay as they are
  * in every language: the card's font covers Latin, Greek and Cyrillic
  * only. */
-inline std::string time_left(const uint8_t *p, size_t n)
+inline std::string format_travel_seconds(uint32_t s)
 {
-    const uint32_t s = travel_seconds(p, n);
-    if (s == 0 || arrival_minute(p, n) < 0)
+    if (s == 0 || s > kMaxTravelSeconds)
         return "";
     const unsigned minutes = (s + 30) / 60 > 0 ? (s + 30) / 60 : 1;
-    char out[16];
+    char out[32];
     if (minutes < 60)
-        std::snprintf(out, sizeof out, "%u min", minutes);
+        std::snprintf(out, sizeof out, "%u \xe5\x88\x86\xe9\x92\x9f", minutes); /* 分钟 */
+    else if (minutes % 60 == 0)
+        std::snprintf(out, sizeof out, "%u \xe5\xb0\x8f\xe6\x97\xb6", minutes / 60); /* 小时 */
     else
-        std::snprintf(out, sizeof out, "%u h %02u", minutes / 60, minutes % 60);
+        std::snprintf(out, sizeof out, "%u \xe5\xb0\x8f\xe6\x97\xb6 %u \xe5\x88\x86\xe9\x92\x9f", minutes / 60, minutes % 60);
     return out;
+}
+
+inline std::string time_left(const uint8_t *p, size_t n)
+{
+    return format_travel_seconds(travel_seconds(p, n));
+}
+
+/* Remaining trip distance from finalDestinationInfo bytes 26..n: BMW CommonAPI
+ * FormattedDistance encodes a BOM-prefixed numeric string (u32 len, EF BB BF,
+ * text, NUL) immediately followed by u32 unit (1 km, 2 mi, 3 yd, 4 m, 5 ft). */
+inline std::string destination_distance(const uint8_t *p, size_t n)
+{
+    if (!p || n <= kArrivalFixedBytes + 12)
+        return "";
+    const size_t scan_end = n < 96 ? n : 96;
+    for (size_t i = kArrivalFixedBytes; i + 12 <= scan_end; i++) {
+        const uint32_t len = (uint32_t)p[i] << 24 | (uint32_t)p[i + 1] << 16 | (uint32_t)p[i + 2] << 8 | (uint32_t)p[i + 3];
+        if (len < 5 || len > 24 || i + 4 + len > n)
+            continue;
+        if (p[i + 4] != 0xEF || p[i + 5] != 0xBB || p[i + 6] != 0xBF || p[i + 3 + len] != 0)
+            continue;
+        const size_t tlen = (size_t)(len - 4);
+        std::string txt(reinterpret_cast<const char *>(p + i + 7), tlen);
+        bool has_digit = false, ok = true;
+        for (char c : txt) {
+            if (c >= '0' && c <= '9')
+                has_digit = true;
+            else if (c != '.' && c != ',' && c != ' ')
+                ok = false;
+        }
+        if (!has_digit || !ok)
+            continue;
+        const size_t a = txt.find_first_not_of(' '), b = txt.find_last_not_of(' ');
+        if (a == std::string::npos)
+            continue;
+        txt = txt.substr(a, b - a + 1);
+        const size_t uoff = i + 4 + len;
+        const char *unit_str = "";
+        if (uoff + 4 <= n) {
+            const uint32_t u = (uint32_t)p[uoff] << 24 | (uint32_t)p[uoff + 1] << 16 |
+                               (uint32_t)p[uoff + 2] << 8 | (uint32_t)p[uoff + 3];
+            if (u == 1) unit_str = " km";
+            else if (u == 2) unit_str = " mi";
+            else if (u == 3) unit_str = " yd";
+            else if (u == 4) unit_str = " m";
+            else if (u == 5) unit_str = " ft";
+        }
+        return txt + unit_str;
+    }
+    return "";
 }
 
 /* The car's local time of day, as the cluster shows it: KombiIF (SOME/IP
@@ -240,7 +291,10 @@ public:
     bool set(const uint8_t *p, size_t n, int local_now)
     {
         payload_.assign(p, p + (n < kArrivalFixedBytes ? n : kArrivalFixedBytes));
-        return check(local_now);
+        const std::string nd = destination_distance(p, n);
+        const bool d_changed = nd != dist_;
+        dist_ = nd;
+        return check(local_now) || d_changed;
     }
     /* A sample of the car's clock: the last payload checked if it came
      * while the clock was not known, against local_now, the car's time of
@@ -269,11 +323,13 @@ public:
         minute_ = -1;
         time_.clear();
         left_.clear();
+        dist_.clear();
         check_ = ArrivalCheck::None;
         diff_s_ = 0;
     }
     const std::string &time() const { return time_; }
     const std::string &left() const { return left_; }
+    const std::string &dist() const { return dist_; }
     /* The last check and the difference it found (check_arrival). */
     ArrivalCheck last_check() const { return check_; }
     int diff_s() const { return diff_s_; }
@@ -283,7 +339,8 @@ private:
     {
         check_ = check_arrival(payload_.data(), payload_.size(), local_now, &minute_, &diff_s_);
         const std::string time = format_arrival(minute_, twelve_hour_);
-        const std::string left = time.empty() ? std::string() : time_left(payload_.data(), payload_.size());
+        /* Show remaining travel time whenever travelTime > 0, even if wall clock ETA is unavailable. */
+        const std::string left = time_left(payload_.data(), payload_.size());
         const bool changed = time != time_ || left != left_;
         time_ = time;
         left_ = left;
@@ -293,7 +350,7 @@ private:
     std::vector<uint8_t> payload_;   /* the last payload's fixed part */
     int minute_ = -1;
     bool twelve_hour_ = false;
-    std::string time_, left_;
+    std::string time_, left_, dist_;
     ArrivalCheck check_ = ArrivalCheck::None;
     int diff_s_ = 0;
 };

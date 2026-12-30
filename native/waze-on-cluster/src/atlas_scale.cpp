@@ -288,7 +288,9 @@ void AtlasScaler::scale(const uint8_t *src, std::vector<uint8_t> *dst)
 {
     dst->resize(dst_bytes());
     uint8_t *d = dst->data();
-    /* Y, from the crop's top-left */
+    /* Y, from the crop's top-left (SSE2 multi-tap area downscale first: keeps
+     * MGU Atom CPU ~6x lighter than full-res filtering while preserving crisp
+     * v3 3D-road S-curve anti-aliasing and optical clarity lift). */
     plane(src + (size_t)crop_y_ * w_ + crop_x_, w_, crop_h_, d, dw_, yx_, yy_);
     /* U and V, side by side under Y */
     const uint8_t *su = src + (size_t)w_ * h_ + (size_t)(crop_y_ / 2) * w_ + crop_x_ / 2, *sv = su + w_ / 2;
@@ -296,11 +298,27 @@ void AtlasScaler::scale(const uint8_t *src, std::vector<uint8_t> *dst)
     plane(su, w_, crop_h_ / 2, du, dw_, cx_, cy_);
     plane(sv, w_, crop_h_ / 2, dv, dw_, cx_, cy_);
     const uint8_t *round_lut = bits_ ? rlut_ : nullptr;
-    const bool rounded = black_bg_ && key_background(d, round_lut);
+    bool rounded = false;
+    if (filter_.enabled) {
+        if (filter_.fade == 0 && black_bg_)
+            key_background(d, nullptr);
+        const bool filtered =
+            hud_filter_frame(d, (int)dw_, (int)dh_, filter_, filter_scratch_, &filter_bg_, &filter_day_, false);
+        if (filtered)
+            hud_filter_post_hud(d, (int)dw_, (int)dh_, filter_);
+        /* Light 1-bit level rounding (step of 2) keeps silky-smooth AA edges
+         * while letting cluster-render skip 1-level H.264 noise dirty tiles. */
+        if (bits_ > 0)
+            crk::round_levels(d, d, dst->size(), 1);
+        rounded = true;
+    } else {
+        rounded = black_bg_ && key_background(d, round_lut);
+    }
     if (radius_) {
         const uint32_t cr = radius_ / 2;
-        const uint8_t *clut = rounded ? round_lut : nullptr;
-        corners(d, dw_, dw_, dh_, radius_, ycov_, 16, clut);
+        const uint8_t *clut = (rounded && !filter_.enabled) ? round_lut : nullptr;
+        const uint8_t y_black = filter_.enabled ? 0 : 16;
+        corners(d, dw_, dw_, dh_, radius_, ycov_, y_black, clut);
         if (cr) {
             corners(du, dw_, dw_ / 2, dh_ / 2, cr, ccov_, 128, clut);
             corners(dv, dw_, dw_ / 2, dh_ / 2, cr, ccov_, 128, clut);
@@ -554,7 +572,7 @@ ScaleWorker::ScaleWorker()
 {
 #ifdef __linux__
     done_fd_ = eventfd(0, EFD_NONBLOCK | EFD_CLOEXEC);
-#else
+#elif !defined(_WIN32)
     int p[2];
     if (pipe(p) == 0) {
         fcntl(p[0], F_SETFL, O_NONBLOCK);
@@ -669,6 +687,7 @@ void ScaleWorker::run()
                                   shape_.crop_x, shape_.crop_y, shape_.crop_w, shape_.crop_h)) {
                 scaler_.set_corner_radius(shape_.radius);
                 scaler_.set_black_background(shape_.black);
+                scaler_.set_filter(shape_.filter);
                 made_ = shape_;
             }
         }

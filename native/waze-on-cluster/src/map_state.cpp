@@ -13,8 +13,18 @@
 
 namespace woc {
 
-const char *const kMapStateKeys[6] = {"cluster",      "hud",          "hud_width_pct",
-                                      "hud_offset_x", "hud_offset_y", "hud_keep_shown"};
+const char *const kMapStateKeys[62] = {
+    "cluster",           "hud",               "hud_nav_only",     "hud_fps",        "hud_width_pct",  "hud_offset_x",
+    "hud_offset_y",      "hud_keep_shown",    "hud_map_mode",     "hud_trigger_m",  "hud_zoom",       "hud_zoom_pct",
+    "hud_crop_left",     "hud_crop_right",    "hud_ceil_y",       "hud_floor_y",    "hud_card",       "hud_show_arrow",
+    "hud_show_road",     "hud_show_eta",      "hud_show_lanes",   "hud_lanes_anchor","hud_card_plate","hud_card_size",
+    "hud_card_x",        "hud_card_y",        "hud_card_swap",    "hud_arrow_size", "hud_arrow_x",    "hud_arrow_y",
+    "hud_road_size",     "hud_road_x",        "hud_road_y",       "hud_eta_size",   "hud_eta_x",      "hud_eta_y",
+    "hud_arrow_col",     "hud_text_col",      "hud_speed_arrow",  "hud_speed_arrow_size","hud_speed_arrow_x","hud_speed_arrow_y",
+    "hud_lanes",         "hud_bg_mode",       "hud_bg_fade",      "hud_bg_cut",     "hud_bg_detail",  "hud_bg_green",
+    "hud_bg_warm",       "hud_bg_gain",       "hud_bg_top",       "hud_bg_bottom",  "hud_bg_left",    "hud_bg_right",
+    "hud_bg_side",       "turn_card_alpha",   "turn_card_arrow_col","turn_card_text_col","turn_card_top_x","turn_card_top_y",
+    "turn_card_bot_x",   "turn_card_bot_y"};
 
 namespace {
 
@@ -24,8 +34,7 @@ std::string trim(const std::string &s)
     return a == std::string::npos ? "" : s.substr(a, b - a + 1);
 }
 
-/* A whole number in the key's range: the map on (1) or off (0), 0 or 20-100 %
- * wide, -800..800 px from the centre, kept shown (1) or not (0). */
+/* A whole number in the key's range. */
 bool valid(const std::string &key, const std::string &value)
 {
     char *end = nullptr;
@@ -34,8 +43,61 @@ bool valid(const std::string &key, const std::string &value)
         return false;
     if (key == "hud_width_pct")
         return v == 0 || (v >= 20 && v <= 100);
+    if (key == "hud_fps")
+        return v >= 5 && v <= 30;
     if (key == "hud_offset_x" || key == "hud_offset_y")
         return v >= -800 && v <= 800;
+    if (key == "hud_map_mode" || key == "hud_bg_mode")
+        return v >= 0 && v <= 2;
+    if (key == "hud_trigger_m")
+        return v >= 50 && v <= 2000;
+    if (key == "hud_zoom_pct")
+        return v >= 110 && v <= 220;
+    if (key == "hud_crop_left" || key == "hud_crop_right")
+        return v >= 0 && v <= 45;
+    if (key == "hud_speed_arrow_size")
+        return v >= 60 && v <= 160;
+    if (key == "hud_ceil_y")
+        return v >= 0 && v <= 240;
+    if (key == "hud_floor_y")
+        return v >= 0 && v <= 200;
+    if (key == "hud_card_size" || key == "hud_road_size" || key == "hud_eta_size")
+        return v >= 75 && v <= 150;
+    if (key == "hud_arrow_size")
+        return v >= 75 && v <= 200;
+    if (key == "hud_card_x" || key == "hud_speed_arrow_x")
+        return v >= -400 && v <= 400;
+    if (key == "hud_card_y")
+        return v >= -240 && v <= 480;
+    if (key == "hud_speed_arrow_y")
+        return v >= -420 && v <= 420;
+    if (key == "turn_card_top_x" || key == "turn_card_bot_x")
+        return v >= -320 && v <= 320;
+    if (key == "hud_arrow_x")
+        return v >= -400 && v <= 560;
+    if (key == "hud_road_x")
+        return v >= -480 && v <= 480;
+    if (key == "hud_eta_x")
+        return v >= -640 && v <= 480;
+    if (key == "hud_arrow_y" || key == "hud_road_y" || key == "hud_eta_y")
+        return v >= -240 && v <= 480;
+    if (key == "turn_card_top_y")
+        return v >= -160 && v <= 240;
+    if (key == "turn_card_bot_y")
+        return v >= -240 && v <= 160;
+    if (key == "turn_card_alpha")
+        return v >= 0 && v <= 100;
+    if (key == "turn_card_arrow_col" || key == "turn_card_text_col" ||
+        key == "hud_arrow_col" || key == "hud_text_col")
+        return v >= 0 && v <= 5;
+    if (key == "hud_bg_fade" || key == "hud_bg_detail" || key == "hud_bg_green" || key == "hud_bg_warm")
+        return v >= 0 && v <= 100;
+    if (key == "hud_bg_cut")
+        return v >= 120 && v <= 245;
+    if (key == "hud_bg_gain")
+        return v >= 70 && v <= 140;
+    if (key == "hud_bg_top" || key == "hud_bg_bottom" || key == "hud_bg_left" || key == "hud_bg_right" || key == "hud_bg_side")
+        return v >= 0 && v <= 120;
     return v == 0 || v == 1;
 }
 

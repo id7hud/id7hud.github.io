@@ -868,7 +868,7 @@ static void resolve_all(void) { INTERPOSERS(RESOLVE) next(&real_setsockopt, "set
 #define PAGE 4096   /* x86-64's */
 
 enum { GUIDE_OFF = 0, GUIDE_CINEMO = 1, GUIDE_SOMEIP = 2 };
-enum { GK_CP_UPDATE = 1, GK_CP_MANEUVER = 2, GK_SOMEIP = 3 };
+enum { GK_CP_UPDATE = 1, GK_CP_MANEUVER = 2, GK_SOMEIP = 3, GK_CP_LANE_RAW = 4, GK_CP_UPDATE_TAIL = 5 };
 
 static int guide_mode;   /* set once by the constructor, after the socket */
 static int guide_fd = -1;
@@ -1204,6 +1204,98 @@ static void send_update(const void *at) {
     put16(&w, n);
     for (unsigned i = 0; i < n; i++) put16(&w, list[i]);
     send_buf(&w);
+    /* Read-only probe of RouteGuidanceUpdate tail (0xac..0xd0) for iAP2
+     * laneGuidanceShowing / laneGuidanceCurrentIndex (only sent on change). */
+    unsigned char tail[0x24];
+    if (safe_copy(tail, (const unsigned char *)at + UPDATE_SIZE, sizeof tail) == 0) {
+        static unsigned char last_tail[0x24];
+        static int have_tail;
+        if (!have_tail || memcmp(tail, last_tail, sizeof tail) != 0) {
+            memcpy(last_tail, tail, sizeof tail);
+            have_tail = 1;
+            unsigned char tb[64];
+            struct wbuf tw = { tb, 0, sizeof tb, 0 };
+            head(&tw, GK_CP_UPDATE_TAIL);
+            put(&tw, tail, sizeof tail);
+            send_buf(&tw);
+        }
+    }
+}
+
+/* Read-only safe capture of ICinemoIAPRouteGuidance slot 2
+ * (RouteGuidanceLaneGuidanceInformation). Every address is copied through
+ * safe_copy; nothing in Cinemo memory is modified. */
+static void send_lane(const void *at) {
+    unsigned char hd[0x60] __attribute__((aligned(8)));
+    if (!at || ((uintptr_t)at & 7)) return;
+    size_t hlen = 0;
+    while (hlen + 8 <= sizeof hd && safe_copy(hd + hlen, (const unsigned char *)at + hlen, 8) == 0)
+        hlen += 8;
+    if (hlen < 0x18) return;
+
+    /* Find the Cinemo (uint64_t count, const void *ptr) lane array in hd. */
+    unsigned arr_off = 0xffffu, arr_count = 0;
+    unsigned char arr[512] __attribute__((aligned(8)));
+    size_t alen = 0;
+    for (size_t o = 0x10; o + 16 <= hlen; o += 8) {
+        uint64_t cnt = AT(hd, o, uint64_t);
+        uintptr_t ptr = AT(hd, o + 8, uintptr_t);
+        if (cnt >= 1 && cnt <= 12 && ptr >= 0x10000u && !(ptr & 7u)) {
+            size_t want = (size_t)cnt * 64;
+            if (want > sizeof arr) want = sizeof arr;
+            size_t got = 0;
+            while (got + 16 <= want && safe_copy(arr + got, (const void *)(ptr + got), 16) == 0)
+                got += 16;
+            if (got >= (size_t)cnt * 16) {
+                arr_off = (unsigned)o;
+                arr_count = (unsigned)cnt;
+                alen = got;
+                break;
+            }
+        }
+    }
+
+    /* Chase nested (uint64_t angle_count, const int16_t *angles) sub-arrays
+     * inside arr (each angle in iAP2 is int16_t in [-180, 180]). */
+    struct { uint16_t off; uint8_t n; int16_t a[8]; } subs[8];
+    unsigned nsub = 0;
+    for (size_t o = 0; alen >= 16 && o + 16 <= alen && nsub < 8; o += 8) {
+        uint64_t ac = AT(arr, o, uint64_t);
+        uintptr_t ap = AT(arr, o + 8, uintptr_t);
+        if (ac >= 1 && ac <= 8 && ap >= 0x10000u && !(ap & 1u)) {
+            int16_t tmp[8];
+            if (safe_copy(tmp, (const void *)ap, (size_t)ac * sizeof(int16_t)) == 0) {
+                int ok = 1;
+                for (unsigned k = 0; k < (unsigned)ac; k++) {
+                    if (tmp[k] < -180 || tmp[k] > 180) { ok = 0; break; }
+                }
+                if (ok) {
+                    subs[nsub].off = (uint16_t)o;
+                    subs[nsub].n = (uint8_t)ac;
+                    for (unsigned k = 0; k < (unsigned)ac; k++) subs[nsub].a[k] = tmp[k];
+                    nsub++;
+                    o += 8; /* skip the pointer word */
+                }
+            }
+        }
+    }
+
+    unsigned char b[GUIDE_BUF];
+    struct wbuf w = { b, 0, sizeof b, 0 };
+    head(&w, GK_CP_LANE_RAW);
+    put16(&w, (unsigned)hlen);
+    put(&w, hd, hlen);
+    put16(&w, arr_off);
+    put16(&w, arr_count);
+    put16(&w, (unsigned)alen);
+    if (alen) put(&w, arr, alen);
+    put8(&w, nsub);
+    for (unsigned i = 0; i < nsub; i++) {
+        put16(&w, subs[i].off);
+        put8(&w, subs[i].n);
+        for (unsigned k = 0; k < subs[i].n; k++) put16(&w, (uint16_t)subs[i].a[k]);
+    }
+    send_buf(&w);
 }
 
 static void send_maneuver(const void *at) {
@@ -1253,6 +1345,10 @@ static long rg_maneuver(void *self, const void *s) {
     send_maneuver(s);
     return ((cb_fn)orig_of(*(void ***)self)[1])(self, s);
 }
+static long rg_lane(void *self, const void *s) {
+    send_lane(s);
+    return ((cb_fn)orig_of(*(void ***)self)[2])(self, s);
+}
 
 /* carplay's route guidance: its class implements ICinemoIAPRouteGuidance,
  * and its vtable is that interface's 5 slots. */
@@ -1279,9 +1375,9 @@ static void hook_route_guidance(void *obj) {
     void **vt;
     if (!obj || ((uintptr_t)obj & 7) || safe_copy(&vt, obj, sizeof vt) < 0) return;
     if (!vt || ((uintptr_t)vt & 7) || orig_of(vt) || !checked(&rg_types, vt, obj, route_guidance_ok)) return;
-    static const int repl[] = { 0, 1 };
-    void *const fns[] = { (void *)rg_update, (void *)rg_maneuver };
-    void **copy = copy_of(vt, 5, repl, fns, 2);
+    static const int repl[] = { 0, 1, 2 };
+    void *const fns[] = { (void *)rg_update, (void *)rg_maneuver, (void *)rg_lane };
+    void **copy = copy_of(vt, 5, repl, fns, 3);
     if (copy) __atomic_store_n((void ***)obj, copy, __ATOMIC_RELEASE);
 }
 

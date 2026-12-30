@@ -27,6 +27,8 @@
 #include <thread>
 #include <vector>
 
+#include "hud_filter.h"
+
 namespace woc {
 
 class AtlasScaler {
@@ -54,8 +56,18 @@ public:
      * labels without the map's grey-blue field (Waze's night map). Only while the background is
      * dark (a night map): a light one is left as it is. Applied by scale(). */
     void set_black_background(bool on) { black_bg_ = on; bg_ = -1; }
+    /* Day/night HUD background filter (hud_filter.h); takes precedence over
+     * legacy night-only key_background when filter.enabled > 0 and uses true
+     * full-range BT.601 black (Y=0, U=128, V=128) for both background and
+     * rounded corners. */
+    void set_filter(const HudFilter &f)
+    {
+        if (filter_.enabled != f.enabled)
+            filter_bg_ = -1;
+        filter_ = f;
+    }
     /* the background Y followed, -1 before the first frame */
-    int background() const { return bg_; }
+    int background() const { return filter_.enabled ? filter_bg_ : bg_; }
 
 private:
     /* One axis: for each output index, its first source index and weights
@@ -90,6 +102,11 @@ private:
     uint32_t radius_ = 0;
     bool black_bg_ = false;
     int bg_ = -1;   /* the background's Y, x 16 (smoothed) */
+    HudFilter filter_;
+    int filter_bg_ = -1;
+    bool filter_day_ = false;
+    std::vector<uint8_t> filter_scratch_;
+    std::vector<uint8_t> filter_full_; /* reusable full-res cropped YUV for supersampled HUD keying */
     bool key_background(uint8_t *d, const uint8_t *rlut);
     std::vector<uint16_t> ycov_, ccov_;   /* corner coverage: Y at radius_, U and V at radius_ / 2 */
 };
@@ -103,11 +120,12 @@ struct ScaleShape {
     unsigned level_bits = 0;
     uint32_t radius = 0;
     bool black = false;
+    HudFilter filter;
     bool operator==(const ScaleShape &o) const
     {
         return w == o.w && h == o.h && dw == o.dw && dh == o.dh && crop_x == o.crop_x && crop_y == o.crop_y &&
                crop_w == o.crop_w && crop_h == o.crop_h && level_bits == o.level_bits && radius == o.radius &&
-               black == o.black;
+               black == o.black && filter == o.filter;
     }
     bool operator!=(const ScaleShape &o) const { return !(*this == o); }
 };

@@ -46,7 +46,25 @@
 
 namespace woc {
 
-const int kHookCarPlayUpdate = 1, kHookCarPlayManeuver = 2, kHookSomeip = 3;
+const int kHookCarPlayUpdate = 1, kHookCarPlayManeuver = 2, kHookSomeip = 3,
+          kHookCarPlayLaneRaw = 4, kHookCarPlayUpdateTail = 5;
+
+struct CarPlayLaneSub {
+    uint16_t off = 0;
+    std::vector<int16_t> angles;
+};
+
+struct CarPlayLaneRaw {
+    std::vector<uint8_t> head;
+    uint16_t arr_off = 0xFFFF;
+    uint16_t arr_count = 0;
+    std::vector<uint8_t> arr;
+    std::vector<CarPlayLaneSub> subs;
+};
+
+struct CarPlayUpdateTail {
+    std::vector<uint8_t> bytes;
+};
 
 struct CarPlayUpdate {
     uint16_t fields = 0;
@@ -81,7 +99,12 @@ struct SomeipCall {
 
 /* One datagram; false (and the kind 0) for one that is not a version 1
  * datagram of a known kind laid out whole. */
-bool decode_hook(const uint8_t *p, size_t n, int *kind, CarPlayUpdate *u, CarPlayManeuver *m, SomeipCall *c);
+bool decode_hook(const uint8_t *p, size_t n, int *kind, CarPlayUpdate *u, CarPlayManeuver *m, SomeipCall *c,
+                 CarPlayLaneRaw *l = nullptr, CarPlayUpdateTail *t = nullptr);
+
+/* Best-effort decoder for Cinemo iAP2 RouteGuidanceLaneGuidanceInformation
+ * raw probe packets -> canonical lane spec e.g. "S|U*|LU*". */
+std::string decode_carplay_lanes(const CarPlayLaneRaw &raw);
 
 /* CarPlay's manoeuvre as the card draws it, the way carplay converts it for
  * BMW's navigation; Maneuver::Other where the card has no arrow for it. */
@@ -104,6 +127,8 @@ public:
         if (s == CarPlay) {
             update_ = CarPlayUpdate();
             maneuvers_.clear();
+            carplay_lanes_.clear();
+            carplay_lanes_at_ = 0;
         }
     }
 
@@ -133,6 +158,13 @@ private:
     State src_[2];
     CarPlayUpdate update_;
     std::map<uint16_t, CarPlayManeuver> maneuvers_;
+    std::string carplay_lanes_;
+    int64_t carplay_lanes_at_ = 0;
+    std::string last_lane_hex_;
+    int64_t last_lane_log_ms_ = 0;
+    unsigned lane_logs_ = 0;
+    std::string last_tail_hex_;
+    unsigned tail_logs_ = 0;
 };
 
 }  // namespace woc

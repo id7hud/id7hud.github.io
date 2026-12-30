@@ -333,7 +333,18 @@ var LOCAL_CONF = process.env.WOC_LOCAL_CONF || '/var/opt/waze-on-cluster/waze-on
  * configuration. Not in LOCAL_CONF, which waze-on-cluster 0.8 refuses to
  * start with any of MAP_KEYS in. */
 var MAP_STATE = path.join(STATE_DIR, 'map.state.conf');
-var MAP_KEYS = ['cluster', 'hud', 'hud_width_pct', 'hud_offset_x', 'hud_offset_y', 'hud_keep_shown'];
+var MAP_KEYS = [
+    'cluster', 'hud', 'hud_nav_only', 'hud_fps', 'hud_width_pct', 'hud_offset_x', 'hud_offset_y', 'hud_keep_shown',
+    'hud_map_mode', 'hud_trigger_m', 'hud_zoom', 'hud_zoom_pct', 'hud_crop_left', 'hud_crop_right', 'hud_ceil_y', 'hud_floor_y', 'hud_card', 'hud_show_arrow', 'hud_show_road',
+    'hud_show_eta', 'hud_show_lanes', 'hud_lanes_anchor', 'hud_card_plate', 'hud_card_size',
+    'hud_card_x', 'hud_card_y', 'hud_card_swap', 'hud_arrow_size', 'hud_arrow_x', 'hud_arrow_y',
+    'hud_road_size', 'hud_road_x', 'hud_road_y', 'hud_eta_size', 'hud_eta_x', 'hud_eta_y',
+    'hud_arrow_col', 'hud_text_col', 'hud_speed_arrow', 'hud_speed_arrow_size', 'hud_speed_arrow_x', 'hud_speed_arrow_y',
+    'hud_bg_mode', 'hud_bg_fade', 'hud_bg_cut',
+    'hud_bg_detail', 'hud_bg_green', 'hud_bg_warm', 'hud_bg_gain', 'hud_bg_top', 'hud_bg_bottom', 'hud_bg_left', 'hud_bg_right', 'hud_bg_side',
+    'turn_card_alpha', 'turn_card_arrow_col', 'turn_card_text_col',
+    'turn_card_top_x', 'turn_card_top_y', 'turn_card_bot_x', 'turn_card_bot_y'
+];
 /* The opt-in settings: the render reads this file (its features_file) over
  * its configuration. Not in LOCAL_CONF, which every release up to 0.10.7
  * refuses to start with any of FEATURE_KEYS in; no release before 0.10.9
@@ -371,8 +382,36 @@ function rewriteConf(file, set, drop) {
  * range (the commands' below). */
 function mapValueOk(k, v) {
     var n = Number(v);
-    return /^-?\d+$/.test(v) && (k === 'hud_width_pct' ? n === 0 || (n >= 20 && n <= 100)
-        : /^hud_offset_/.test(k) ? n >= -800 && n <= 800 : n === 0 || n === 1);
+    if (!/^-?\d+$/.test(String(v))) return false;
+    if (k === 'hud_width_pct') return n === 0 || (n >= 20 && n <= 100);
+    if (k === 'hud_fps') return n >= 5 && n <= 30;
+    if (/^hud_offset_/.test(k)) return n >= -800 && n <= 800;
+    if (k === 'hud_map_mode' || k === 'hud_bg_mode') return n >= 0 && n <= 2;
+    if (k === 'hud_trigger_m') return n >= 50 && n <= 2000;
+    if (k === 'hud_zoom_pct') return n >= 110 && n <= 220;
+    if (k === 'hud_crop_left' || k === 'hud_crop_right') return n >= 0 && n <= 45;
+    if (k === 'hud_speed_arrow_size') return n >= 60 && n <= 160;
+    if (k === 'hud_ceil_y') return n >= 0 && n <= 240;
+    if (k === 'hud_floor_y') return n >= 0 && n <= 200;
+    if (k === 'hud_card_size' || k === 'hud_road_size' || k === 'hud_eta_size') return n >= 75 && n <= 150;
+    if (k === 'hud_arrow_size') return n >= 75 && n <= 200;
+    if (k === 'hud_card_x' || k === 'hud_speed_arrow_x') return n >= -400 && n <= 400;
+    if (k === 'hud_card_y') return n >= -240 && n <= 480;
+    if (k === 'hud_speed_arrow_y') return n >= -420 && n <= 420;
+    if (k === 'turn_card_top_x' || k === 'turn_card_bot_x') return n >= -320 && n <= 320;
+    if (k === 'hud_arrow_x') return n >= -400 && n <= 560;
+    if (k === 'hud_road_x') return n >= -480 && n <= 480;
+    if (k === 'hud_eta_x') return n >= -640 && n <= 480;
+    if (k === 'hud_arrow_y' || k === 'hud_road_y' || k === 'hud_eta_y') return n >= -240 && n <= 480;
+    if (k === 'turn_card_top_y') return n >= -160 && n <= 240;
+    if (k === 'turn_card_bot_y') return n >= -240 && n <= 160;
+    if (k === 'turn_card_alpha') return n >= 0 && n <= 100;
+    if (k === 'turn_card_arrow_col' || k === 'turn_card_text_col' || k === 'hud_arrow_col' || k === 'hud_text_col') return n >= 0 && n <= 5;
+    if (k === 'hud_bg_fade' || k === 'hud_bg_detail' || k === 'hud_bg_green' || k === 'hud_bg_warm') return n >= 0 && n <= 100;
+    if (k === 'hud_bg_cut') return n >= 120 && n <= 245;
+    if (k === 'hud_bg_gain') return n >= 70 && n <= 140;
+    if (k === 'hud_bg_top' || k === 'hud_bg_bottom' || k === 'hud_bg_left' || k === 'hud_bg_right' || k === 'hud_bg_side') return n >= 0 && n <= 120;
+    return n === 0 || n === 1;
 }
 
 /* Moves any of MAP_KEYS found in LOCAL_CONF into MAP_STATE, a value already
@@ -506,7 +545,20 @@ function saveLater(settings, withProfiles) {
 var PROFILES_FILE = path.join(STATE_DIR, 'profiles.json');
 var PROFILE_ID = /^[A-Za-z0-9][A-Za-z0-9._:@+={}-]{0,127}$/;
 var MAX_OWN = 16;
-var MAP_DEFAULTS = { cluster: 1, hud: 0, hud_width_pct: 0, hud_offset_x: 0, hud_offset_y: 0, hud_keep_shown: 0 };
+var MAP_DEFAULTS = {
+    cluster: 1, hud: 1, hud_nav_only: 0, hud_fps: 20, hud_width_pct: 65, hud_offset_x: 230, hud_offset_y: 0, hud_keep_shown: 0,
+    hud_map_mode: 0, hud_trigger_m: 350, hud_zoom: 0, hud_zoom_pct: 150, hud_crop_left: 18, hud_crop_right: 0, hud_ceil_y: 0, hud_floor_y: 90, hud_card: 1, hud_show_arrow: 1, hud_show_road: 1,
+    hud_show_eta: 1, hud_show_lanes: 1, hud_lanes_anchor: 0, hud_card_plate: 0, hud_card_size: 100,
+    hud_card_x: -80, hud_card_y: 20, hud_card_swap: 0,
+    hud_arrow_size: 115, hud_arrow_x: 0, hud_arrow_y: 0,
+    hud_road_size: 100, hud_road_x: 0, hud_road_y: 0,
+    hud_eta_size: 100, hud_eta_x: 400, hud_eta_y: 340, hud_arrow_col: 0, hud_text_col: 0,
+    hud_speed_arrow: 0, hud_speed_arrow_size: 100, hud_speed_arrow_x: 0, hud_speed_arrow_y: 0,
+    hud_bg_mode: 2, hud_bg_fade: 100, hud_bg_cut: 165,
+    hud_bg_detail: 100, hud_bg_green: 100, hud_bg_warm: 80, hud_bg_gain: 100, hud_bg_top: 16, hud_bg_bottom: 16, hud_bg_left: 24, hud_bg_right: 24, hud_bg_side: 24,
+    turn_card_alpha: 82, turn_card_arrow_col: 0, turn_card_text_col: 0,
+    turn_card_top_x: 0, turn_card_top_y: 0, turn_card_bot_x: 0, turn_card_bot_y: 0
+};
 var profiles = null;          /* PROFILES_FILE as read at the start, and changed since */
 var currentProfile;           /* the profile the app last told (null: none; undefined: not told since the start) */
 var restored = false;         /* MAP_STATE written from PROFILES_FILE at the start, not yet told to the app */
@@ -524,10 +576,11 @@ function profileEntry(p) { return p.active ? p.own[p.active] : p.shared; }
  * out of range; hud_keep_shown missing (a set saved before it) is its default. */
 function profileSettings(o) {
     if (!o || typeof o !== 'object') return null;
+    var required = ['cluster', 'hud', 'hud_width_pct', 'hud_offset_x', 'hud_offset_y'];
     var s = {};
     for (var i = 0; i < MAP_KEYS.length; i++) {
         var k = MAP_KEYS[i];
-        var v = typeof o[k] === 'number' ? String(o[k]) : k === 'hud_keep_shown' && !(k in o) ? String(MAP_DEFAULTS[k]) : null;
+        var v = typeof o[k] === 'number' ? String(o[k]) : (required.indexOf(k) < 0 && !(k in o)) ? String(MAP_DEFAULTS[k]) : null;
         if (v === null || !mapValueOk(k, v)) return null;
         s[k] = Number(v);
     }
@@ -661,7 +714,7 @@ function profileCmd(msg, sock) {
  * null. A write without "profile" (an app before it, or one while no
  * driver has own settings) is saved only while no driver has own settings:
  * the shared settings are then the only ones. */
-var MAP_CMDS = ['cluster', 'hud', 'hud-size', 'hud-pos', 'hud-keep-shown'];
+var MAP_CMDS = ['cluster', 'hud', 'hud-size', 'hud-pos', 'hud-keep-shown', 'hud-config'];
 function ownSettings() { return !!profiles && profilesInUse(profiles); }
 function mapWriteRefusal(msg) {
     if (!('profile' in msg)) return ownSettings() ? 'drivers have their own map settings: update Maps on cluster' : null;
@@ -3189,6 +3242,22 @@ function handle(line, sock) {
     if (msg.cmd === 'hud-keep-shown') {
         if (msg.on !== 0 && msg.on !== 1) { reply(sock, { ev: 'hud-keep-shown-reply', ok: false, reason: 'on must be 0 or 1' }); return; }
         saveMapSettings(sock, 'hud-keep-shown-reply', { hud_keep_shown: msg.on }, 'the HUD map over pop-ups');
+        return;
+    }
+    if (msg.cmd === 'hud-config') {
+        var src = msg.settings && typeof msg.settings === 'object' ? msg.settings : msg;
+        var set = {};
+        var bad = null;
+        Object.keys(src).forEach(function (k) {
+            if (MAP_KEYS.indexOf(k) < 0) return;
+            if (typeof src[k] !== 'number' || !mapValueOk(k, String(src[k]))) { bad = k; return; }
+            set[k] = src[k];
+        });
+        if (bad || !Object.keys(set).length) {
+            reply(sock, { ev: 'hud-config-reply', ok: false, reason: bad ? ('invalid value for ' + bad) : 'no HUD settings provided' });
+            return;
+        }
+        saveMapSettings(sock, 'hud-config-reply', set, 'HUD settings');
         return;
     }
     /* CarPlay's cluster map view: not an operation on carplay either. */
