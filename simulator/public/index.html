@@ -2,7 +2,7 @@
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
-<title>基于iDrive-Apps开源版修改 · 全功能模拟器 (v0.22.33 / Studio v0.12.44)</title>
+<title>基于iDrive-Apps开源版修改 · 全功能模拟器 (v0.22.34 / Studio v0.12.45)</title>
 <style>
   :root {
     --bg: #040810;
@@ -99,7 +99,7 @@
 <div class="topbar">
   <div class="title">
     <span>基于iDrive-Apps开源版修改 · 小白学摄影：370276346</span>
-    <span class="badge">waze-on-cluster 0.22.33 · Studio 0.12.44</span>
+    <span class="badge">waze-on-cluster 0.22.34 · Studio 0.12.45</span>
   </div>
   <div class="controls">
     <select id="sceneSel" title="选择测试地图场景">
@@ -962,10 +962,10 @@ function renderHud() {
         const topLeftMode = b.hud_lanes_anchor === 1;
         const baseCx = topLeftMode
           ? (acx0 - 38 * scA + totalW / 2 + 4)
-          : (W / 2 + 96 * (W / 800));
+          : (W / 2 + 56 * (W / 800));
         const baseCy = topLeftMode
           ? (Math.max(acy0 + 38 * scA, rcy0 + 32 * scR) + lh / 2 + 4)
-          : (floorPx > 0 ? Math.round((mapFloorY + H) / 2) : (H - 36));
+          : Math.round((480 - 124) * (H / 480));
         const lcx = Math.max(totalW / 2 + 8, Math.min(W - totalW / 2 - 8, Math.round(baseCx + (b.hud_speed_arrow_x || 0) * (W / 800))));
         const lcy = Math.max(lh / 2 + 6, Math.min(H - lh / 2 - 2, Math.round(baseCy + (b.hud_speed_arrow_y || 0) * (H / 480))));
         const lx0 = lcx - totalW / 2;
@@ -1244,7 +1244,7 @@ function renderIpcLog() {
   ).join('') || '<div class="ipc-row" style="color:#58708c">点击中控屏任意按钮或拖动滑块，此处实时显示发往 waze-on-cluster / patchd 的控制报文…</div>';
 }
 
-const PAGE_SIM_VERSION = '0.22.33';
+const PAGE_SIM_VERSION = '0.22.34';
 function applyState(st) {
   if (st && st.simVersion && st.simVersion !== PAGE_SIM_VERSION) {
     location.reload();

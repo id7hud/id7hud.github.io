@@ -744,10 +744,13 @@ void MapFeed::sync_hud_card()
             base_cx = left_x + (int)std::lround(hud_speed_arrow_w_ * sc_ln * 0.5f) + 4;
             base_cy = bot_y + (int)std::lround(hud_speed_arrow_h_ * sc_ln * 0.5f) + 2;
         } else {
-            base_cx = (int)tw / 2 + (tw >= 640 ? 96 : 56);
-            base_cy = (reserved_floor < th)
-                          ? (int)((reserved_floor + th) / 2)
-                          : (int)th - (th >= 400 ? 44 : 26);
+            /* On BMW G38 ID7 800x480 HUD, the physical windshield optical
+             * mirror cuts off around y=390..400 (bottom of ETA sits near y=390).
+             * Place bottom-right lanes at cy=356 (y=330..382), directly below
+             * the HUD map bottom (~323) and aligned with ETA (~358), well
+             * inside the visible optical window and clear of left 5AU/speed. */
+            base_cx = (int)tw / 2 + (tw >= 640 ? 56 : 40);
+            base_cy = (th >= 400) ? ((int)th - 124) : (int)std::lround((float)th * 0.74f);
         }
         const int ln_cx = base_cx + cfg_.hud_speed_arrow_x;
         const int ln_cy = base_cy + cfg_.hud_speed_arrow_y;

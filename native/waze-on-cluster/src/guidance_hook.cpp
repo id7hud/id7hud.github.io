@@ -185,16 +185,74 @@ bool decode_hook(const uint8_t *p, size_t n, int *kind, CarPlayUpdate *u, CarPla
 
 std::string decode_carplay_lanes(const CarPlayLaneRaw &raw)
 {
-    if (raw.subs.empty() || raw.arr.empty())
+    if (raw.arr.empty())
+        return std::string();
+
+    /* Verified Cinemo iAP2 32-byte per-lane element layout (captured live on
+     * BMW MGU carplay 22.28.3):
+     *   +0x00 u16 laneIndex (0..cnt-1)
+     *   +0x04 u32 laneStatus (0=NotGood, 1=Good, 2=Preferred)
+     *   +0x08 u64 angleCount, +0x10 const int16_t *angles (captured in raw.subs at off = i*32+8)
+     *   +0x18 u8  hasAngleHighlight (0/1), +0x1a i16 laneAngleHighlight (-180..180)
+     * Note: Preferred straight lanes often have angleCount==0 and ONLY carry
+     * their 0-degree direction in laneAngleHighlight (+0x18/+0x1a). */
+    const size_t cnt = raw.arr_count > 7 ? 7 : (size_t)raw.arr_count;
+    bool cinemo32 = cnt >= 1 && raw.arr.size() >= cnt * 32;
+    if (cinemo32) {
+        for (size_t i = 0; i < cnt; i++) {
+            const size_t base = i * 32;
+            const uint16_t idx = (uint16_t)(raw.arr[base] | (raw.arr[base + 1] << 8));
+            const uint32_t st = (uint32_t)raw.arr[base + 4] | ((uint32_t)raw.arr[base + 5] << 8) |
+                                ((uint32_t)raw.arr[base + 6] << 16) | ((uint32_t)raw.arr[base + 7] << 24);
+            if (idx != i || st > 2 || raw.arr[base + 0x18] > 1) {
+                cinemo32 = false;
+                break;
+            }
+        }
+    }
+
+    if (cinemo32) {
+        std::string spec;
+        for (size_t i = 0; i < cnt; i++) {
+            const size_t base = i * 32;
+            const uint32_t st = (uint32_t)raw.arr[base + 4];
+            const bool has_hl = raw.arr[base + 0x18] == 1;
+            const int16_t hl_ang = (int16_t)(raw.arr[base + 0x1a] | (raw.arr[base + 0x1b] << 8));
+            std::string dirs;
+            for (const CarPlayLaneSub &sub : raw.subs) {
+                if ((size_t)sub.off == base + 8) {
+                    for (int16_t ang : sub.angles) {
+                        const char d = angle_to_dir(ang);
+                        if (dirs.find(d) == std::string::npos)
+                            dirs.push_back(d);
+                    }
+                    break;
+                }
+            }
+            if (has_hl && hl_ang >= -180 && hl_ang <= 180) {
+                const char d = angle_to_dir(hl_ang);
+                if (dirs.find(d) == std::string::npos)
+                    dirs.push_back(d);
+            }
+            if (dirs.empty())
+                continue;
+            const bool recommended = (st == 2) || has_hl;
+            if (!spec.empty())
+                spec.push_back('|');
+            spec += dirs;
+            if (recommended)
+                spec.push_back('*');
+        }
+        return spec;
+    }
+
+    /* Generic fallback for any future Cinemo struct stride */
+    if (raw.subs.empty())
         return std::string();
     const size_t n = raw.subs.size() > 7 ? 7 : raw.subs.size();
-    /* Determine per-lane element stride from spacing of nested angle arrays. */
-    size_t stride = 0;
-    if (n >= 2 && raw.subs[1].off > raw.subs[0].off) {
+    size_t stride = 32;
+    if (n >= 2 && raw.subs[1].off > raw.subs[0].off)
         stride = (size_t)(raw.subs[1].off - raw.subs[0].off);
-    } else if (raw.arr_count >= 1 && raw.arr.size() >= raw.arr_count) {
-        stride = raw.arr.size() / raw.arr_count;
-    }
     if (stride < 16 || stride > 128)
         stride = 32;
 
@@ -209,36 +267,17 @@ std::string decode_carplay_lanes(const CarPlayLaneRaw &raw)
         }
         if (dirs.empty())
             continue;
-        /* Inspect the lane struct bytes following the (count, ptr) angle pair
-         * for Cinemo's iAP2 LaneStatus (has_status=1, status=0/1/2) or
-         * LaneAngleHighlight (has_hl=1, int16 angle matching one of sub.angles). */
         bool recommended = false;
-        bool decided = false;
         const size_t after = (size_t)sub.off + 16;
         const size_t end = (i + 1 < n && raw.subs[i + 1].off > after)
                                ? (size_t)raw.subs[i + 1].off
                                : std::min(raw.arr.size(), (size_t)sub.off + stride);
-        for (size_t o = after; o + 2 <= end; o += 2) {
-            const uint8_t fl = raw.arr[o];
-            const uint8_t val = raw.arr[o + 1];
-            /* Check for (has_angle_highlight=1, pad, int16 angle) matching a lane angle */
-            if (fl == 1 && o + 4 <= end) {
+        for (size_t o = after; o + 4 <= end; o += 2) {
+            if (raw.arr[o] == 1 && raw.arr[o + 1] == 0) {
                 const int16_t hl = (int16_t)(raw.arr[o + 2] | (raw.arr[o + 3] << 8));
-                bool matches_ang = false;
-                for (int16_t ang : sub.angles)
-                    if (ang == hl) matches_ang = true;
-                if (matches_ang && (raw.arr[o + 1] == 0)) {
+                if (hl >= -180 && hl <= 180) {
                     recommended = true;
-                    decided = true;
-                }
-            }
-            /* Check for Cinemo (has_status=1, status in 0..2) pair */
-            if (fl == 1 && val <= 2) {
-                if (val == 1 || val == 2) {
-                    recommended = true;
-                    decided = true;
-                } else if (!decided && val == 0) {
-                    recommended = false;
+                    break;
                 }
             }
         }

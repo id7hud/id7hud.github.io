@@ -1019,7 +1019,7 @@ class StudioUi {
         // Brand header + live connection badge
         txt(this._tr('iDrive-Apps HUD Mod', '基于iDrive-Apps开源版修改'), 18, 16, 20, C.ink, { font: 'bold' });
         txt('小白学摄影：370276346', 18, 43, 15, C.aqua, { font: 'label' });
-        txt('版本 v0.12.44 · woc 0.22.33', 18, 64, 14, C.muted, { font: 'label' });
+        txt('版本 v0.12.45 · woc 0.22.34', 18, 64, 14, C.muted, { font: 'label' });
 
         const linked = this._control.connectedRender();
         const badgeCol = linked ? C.green : (this._control.render.link === 'down' ? C.amber : C.red);
@@ -1505,8 +1505,8 @@ class StudioUi {
                 const topLeftMode = c.hudLanesAnchor() === 'top_left';
                 const slotW = Math.round(28 * lSc), lh = Math.round(30 * lSc);
                 const totalW = slotW * 3;
-                const baseCx = topLeftMode ? (laneAnchorX + Math.round(totalW / 2)) : (cardX + vw / 2 + 54);
-                const baseLy = topLeftMode ? laneAnchorY : (floorPx > 0 ? Math.round((mapFloorY + vy + vh) / 2 - lh / 2) : (vy + vh - lh - 6));
+                const baseCx = topLeftMode ? (laneAnchorX + Math.round(totalW / 2)) : (cardX + vw / 2 + Math.round(56 * (vw / 800)));
+                const baseLy = topLeftMode ? laneAnchorY : (vy + Math.round((480 - 124) * (vh / 480)) - Math.round(lh / 2));
                 const lcx = clamp(Math.round(baseCx + lOff[0] * (vw / 800)), cardX + totalW / 2 + 6, cardX + vw - totalW / 2 - 6);
                 const lx0 = lcx - Math.round(totalW / 2);
                 const ly0 = clamp(Math.round(baseLy + lOff[1] * (vh / 480)), vy + 6, vy + vh - lh - 4);

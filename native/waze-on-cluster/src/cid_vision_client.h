@@ -41,6 +41,13 @@ public:
             last_want_ = want_active;
             last_ctrl_ms_ = now_ms;
             write_control(want_active, epoch_);
+            if (state_changed) {
+                log_info("guidance: CID vision %s", want_active ? "requested (waiting for Amap lane bar)" : "paused");
+                /* Reset cached stat so re-entering navigation always reads fresh lane.spec */
+                last_spec_sec_ = 0;
+                last_spec_nsec_ = -1;
+                last_spec_size_ = -1;
+            }
             if (!want_active) {
                 if (had_lane_) {
                     had_lane_ = false;
@@ -62,9 +69,11 @@ public:
         struct stat st;
         if (::stat(spec_path.c_str(), &st) != 0)
             return;
-        if (st.st_mtime == last_spec_mtime_ && st.st_size == last_spec_size_)
+        if (st.st_mtim.tv_sec == last_spec_sec_ && st.st_mtim.tv_nsec == last_spec_nsec_ &&
+            st.st_size == last_spec_size_)
             return;
-        last_spec_mtime_ = st.st_mtime;
+        last_spec_sec_ = st.st_mtim.tv_sec;
+        last_spec_nsec_ = st.st_mtim.tv_nsec;
         last_spec_size_ = st.st_size;
 
         FILE *fp = std::fopen(spec_path.c_str(), "rb");
@@ -193,7 +202,8 @@ private:
     int64_t last_poll_ms_ = 0;
     unsigned epoch_ = 0;
     std::string last_turn_key_;
-    time_t last_spec_mtime_ = 0;
+    time_t last_spec_sec_ = 0;
+    long last_spec_nsec_ = -1;
     off_t last_spec_size_ = -1;
     bool had_lane_ = false;
     uint64_t last_hash_ = 0;
