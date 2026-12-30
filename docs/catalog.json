@@ -39,7 +39,7 @@
       "artifact": {
         "name": "mgu-inputgate@1.3.1.tgz",
         "size": 9328,
-        "sha256": "4c6be022d9257e17be7c928e7da240cdae0919e66856f646eb091dd74b95039e",
+        "sha256": "8d87932dd4638878c4da7a138db8dacaf8b693a2bd59d48a66b1d199453a6503",
         "url": "https://id7hud.github.io/mgu-inputgate@1.3.1.tgz"
       },
       "requires": {
@@ -60,14 +60,14 @@
     {
       "id": "waze-on-cluster",
       "kind": "tool",
-      "title": "Maps on cluster (iDrive-Apps HUD Mod)",
-      "description": "Runs the cluster and HUD map in the background with G38 day/night HUD background removal (anti-aliased v2 + traffic light boost + top/side feathering), speedometer-right CarPlay turn arrow, swappable HUD guidance bar, cluster turn card customization, 10-30 fps HUD cap, and smart junction popup.",
+      "title": "ID7 HUD Maps Service",
+      "description": "Background cluster & HUD map renderer for BMW iDrive 7/8 with day/night true-black background removal, 4-edge feathering, 5AU avoidance, on-demand Amap CID lane vision, and 10-30 fps HUD cap.",
       "version": "0.22.35",
       "highest": "0.22.35",
       "artifact": {
         "name": "waze-on-cluster@0.22.35.tgz",
         "size": 4482980,
-        "sha256": "d418794b503f76c008cb0dc61fbd516760a4f13a4ec226215be72d40a52dd1c3",
+        "sha256": "806b6c426d4e8182fd774155060c688a231c8d60a17b92b5347d11a6b4b7fb26",
         "url": "https://id7hud.github.io/waze-on-cluster@0.22.35.tgz"
       },
       "requires": {
@@ -81,16 +81,16 @@
       "uninstallable": true,
       "texts": {
         "zh-CN": {
-          "title": "基于 iDrive-Apps 开源版修改 · 后台渲染服务",
-          "description": "仪表与 HUD 导航地图后台渲染服务：支持日夜真黑去背景、抗锯齿去毛刺、红绿灯清晰增强、顶边与左右羽化、原 HUD 时速右侧 CarPlay 路口箭头及 10-30 帧率可调。"
+          "title": "ID7 HUD 投屏渲染服务",
+          "description": "宝马 iDrive 7 仪表与 HUD 地图后台渲染与去背景服务，内置低优先级按需高德中控车道视觉识别，支持四边羽化、避让 5AU、路口智能弹出及 10–30 fps 帧率可调。"
         }
       }
     },
     {
       "id": "robertn_waze_cluster",
       "kind": "app",
-      "title": "Maps on cluster (iDrive-Apps HUD Mod)",
-      "description": "Control panel for BMW iDrive 7/8 cluster & HUD navigation map projection, day/night background removal, traffic-light boost, speedometer-right CarPlay arrow, and guidance bar.",
+      "title": "ID7 HUD Maps",
+      "description": "BMW iDrive 7/8 cluster & HUD navigation projection control panel with day/night true-black background removal, 4-edge feathering, independent HUD guidance bar, and vector lane arrows.",
       "version": "0.12.46",
       "highest": "0.12.46",
       "artifact": {
@@ -112,8 +112,8 @@
       "uninstallable": true,
       "texts": {
         "zh-CN": {
-          "title": "基于iDrive-Apps开源版修改 · HUD导航投屏",
-          "description": "小白学摄影：370276346 | 宝马 G38 ID7 仪表与 HUD 地图投屏控制面板，支持日夜去背景、顶边/左右羽化、红绿灯增强、原 HUD 时速右侧 CarPlay 路口箭头、中文剩余分钟及旋钮三级菜单。"
+          "title": "ID7 HUD 领航投屏",
+          "description": "小白学摄影：370276346 | 宝马 iDrive 7 仪表与 HUD 地图投屏控制面板：支持日夜真黑去背景、四边独立羽化、避让 5AU、独立导航指引条与高德/CarPlay 矢量车道指引、旋钮三级图形菜单。"
         }
       }
     }

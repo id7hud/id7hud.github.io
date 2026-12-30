@@ -231,8 +231,8 @@ catalog = {
         {
             'id': 'waze-on-cluster',
             'kind': 'tool',
-            'title': 'Maps on cluster (iDrive-Apps HUD Mod)',
-            'description': comp_json['description'],
+            'title': 'ID7 HUD Maps Service',
+            'description': 'Background cluster & HUD map renderer for BMW iDrive 7/8 with day/night true-black background removal, 4-edge feathering, 5AU avoidance, on-demand Amap CID lane vision, and 10-30 fps HUD cap.',
             'version': WOC_VER,
             'highest': WOC_VER,
             'artifact': {
@@ -246,16 +246,16 @@ catalog = {
             'uninstallable': True,
             'texts': {
                 'zh-CN': {
-                    'title': '基于 iDrive-Apps 开源版修改 · 后台渲染服务',
-                    'description': '仪表与 HUD 导航地图后台渲染服务：支持日夜真黑去背景、抗锯齿去毛刺、红绿灯清晰增强、顶边与左右羽化、原 HUD 时速右侧 CarPlay 路口箭头及 10-30 帧率可调。'
+                    'title': 'ID7 HUD 投屏渲染服务',
+                    'description': '宝马 iDrive 7 仪表与 HUD 地图后台渲染与去背景服务，内置低优先级按需高德中控车道视觉识别，支持四边羽化、避让 5AU、路口智能弹出及 10–30 fps 帧率可调。'
                 }
             },
         },
         {
             'id': 'robertn_waze_cluster',
             'kind': 'app',
-            'title': 'Maps on cluster (iDrive-Apps HUD Mod)',
-            'description': 'Control panel for BMW iDrive 7/8 cluster & HUD navigation map projection, day/night background removal, traffic-light boost, speedometer-right CarPlay arrow, and guidance bar.',
+            'title': 'ID7 HUD Maps',
+            'description': 'BMW iDrive 7/8 cluster & HUD navigation projection control panel with day/night true-black background removal, 4-edge feathering, independent HUD guidance bar, and vector lane arrows.',
             'version': APP_VER,
             'highest': APP_VER,
             'artifact': {
@@ -271,8 +271,8 @@ catalog = {
             'uninstallable': True,
             'texts': {
                 'zh-CN': {
-                    'title': '基于iDrive-Apps开源版修改 · HUD导航投屏',
-                    'description': '小白学摄影：370276346 | 宝马 G38 ID7 仪表与 HUD 地图投屏控制面板，支持日夜去背景、顶边/左右羽化、红绿灯增强、原 HUD 时速右侧 CarPlay 路口箭头、中文剩余分钟及旋钮三级菜单。'
+                    'title': 'ID7 HUD 领航投屏',
+                    'description': '小白学摄影：370276346 | 宝马 iDrive 7 仪表与 HUD 地图投屏控制面板：支持日夜真黑去背景、四边独立羽化、避让 5AU、独立导航指引条与高德/CarPlay 矢量车道指引、旋钮三级图形菜单。'
                 }
             },
         },
