@@ -12,8 +12,8 @@ MTIME = 1792281600  # fixed deterministic mtime
 
 GH_OWNER = os.environ.get('G38_GH_OWNER', 'id7hud')
 GH_REPO = os.environ.get('G38_GH_REPO', 'id7hud.github.io')
-WOC_VER = '0.22.34'
-APP_VER = '0.12.45'
+WOC_VER = '0.22.35'
+APP_VER = '0.12.46'
 CR_VER = '0.11.6'
 IG_VER = '1.3.1'
 IG_SRC = P(os.environ.get('G38_IG_SRC', str(ROOT.parent / 'upstream-original' / 'idrive7-apps' / 'kit' / 'renderd' / 'inputgate' / 'tool')))

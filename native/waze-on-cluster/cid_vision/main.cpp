@@ -476,7 +476,7 @@ int main(int argc, char **argv) {
 
     cockpit_vision::VisionConfig cfg;
     cfg.laneEnabled = true;
-    cfg.junctionEnabled = false;
+    cfg.junctionEnabled = true;
 
     cockpit_vision::VisionPipeline pipeline;
     ControlTracker ctrlTracker;
@@ -487,13 +487,39 @@ int main(int argc, char **argv) {
     bool loggedGrabOk = false;
     int failStreak = 0;
     int staticStreak = 0;
+    int missingCards = 0;
+    bool lastCardValid = false;
+    bool bridging = false;
+    int64_t laneDeadline = 0;
     unsigned lastEpoch = 0;
+    uint64_t framesRead = 0;
     uint64_t lastFrameFp = 0;
     uint64_t lastLaneHash = 0;
     uint64_t lastRgbaHash = 0;
     bool lastLaneActive = false;
     std::string lastSpec;
+    cockpit_vision::LaneResult cachedLane;
+    cockpit_vision::CardBox cachedCard;
     int64_t nextGrabAt = 0;
+    int64_t lastDiagAt = 0;
+
+    auto writeDiag = [&](const char *grabSt, uint32_t fw, uint32_t fh, cockpit_vision::PixelFormat fmt,
+                         const cockpit_vision::CardBox &card, const cockpit_vision::LaneResult &lane,
+                         bool juncAct, const std::string &spec, const std::string &errStr) {
+        char dline[320];
+        const int n = std::snprintf(
+            dline, sizeof(dline),
+            "grab=%s(%ux%u %s) frames=%llu card=%d(side=%d dark=%d dash=%d) app=%s junc=%d lane=%d spec=\"%s\" detail=%s err=%s\n",
+            grabSt, (unsigned)fw, (unsigned)fh,
+            fmt == cockpit_vision::PixelFormat::RGB24 ? "rgb24" : "bgra32",
+            (unsigned long long)framesRead,
+            card.valid ? 1 : 0, card.side, card.isDark ? 1 : 0, card.dashboard ? 1 : 0,
+            lane.appName.empty() ? "unknown" : lane.appName.c_str(),
+            juncAct ? 1 : 0, lane.active ? 1 : 0, spec.c_str(),
+            (lane.detail && lane.detail[0]) ? lane.detail : "-",
+            errStr.empty() ? "-" : errStr.c_str());
+        if (n > 0) writeAtomic(shmDir + "/diag.txt", dline, (size_t)n);
+    };
 
     publishInactive(shmDir);
     std::fprintf(stderr, "woc-cid-vision: ready (shm=%s, dormant 0%% CPU until active)\n", shmDir.c_str());
@@ -506,6 +532,8 @@ int main(int argc, char **argv) {
             pipeline.advanceTurn();
             lastEpoch = ctrl.epoch;
             lastFrameFp = 0;
+            laneDeadline = 0;
+            bridging = false;
             nextGrabAt = 0;
         }
 
@@ -514,11 +542,17 @@ int main(int argc, char **argv) {
                 wasActive = false;
                 failStreak = 0;
                 staticStreak = 0;
+                missingCards = 0;
+                lastCardValid = false;
+                bridging = false;
+                laneDeadline = 0;
                 lastFrameFp = 0;
                 lastLaneHash = 0;
                 lastRgbaHash = 0;
                 lastLaneActive = false;
                 lastSpec.clear();
+                cachedLane = cockpit_vision::LaneResult();
+                cachedCard = cockpit_vision::CardBox();
                 nextGrabAt = 0;
                 pipeline.reset();
                 std::vector<uint8_t>().swap(frameBuf);
@@ -532,13 +566,20 @@ int main(int argc, char **argv) {
 
         if (!wasActive) {
             wasActive = true;
+            pipeline.reset();
+            lastFrameFp = 0;
+            missingCards = 0;
+            lastCardValid = false;
+            bridging = false;
+            laneDeadline = 0;
             nextGrabAt = 0;
+            lastDiagAt = 0;
             std::fprintf(stderr, "woc-cid-vision: active (watching center display for Amap/CarPlay lane bar)\n");
             std::fflush(stderr);
         }
 
         if (now < nextGrabAt) {
-            const int waitMs = (int)std::min<int64_t>(nextGrabAt - now, 250);
+            const int waitMs = (int)std::min<int64_t>(nextGrabAt - now, 200);
             watcher.waitMs(std::max(10, waitMs));
             continue;
         }
@@ -548,8 +589,12 @@ int main(int argc, char **argv) {
         std::string err;
         if (!captureSingleFrame(shmDir, &frameBuf, &fw, &fh, &fmt, &err)) {
             failStreak++;
+            pipeline.reset();
+            laneDeadline = 0;
+            lastFrameFp = 0;
             const int backoff = std::min(3000, 500 * failStreak);
-            if (failStreak == 1 || failStreak == 5 || (failStreak % 30) == 0) {
+            if (failStreak == 1 || failStreak == 5 || (failStreak % 20) == 0) {
+                writeDiag("err", 0, 0, fmt, cockpit_vision::CardBox(), cockpit_vision::LaneResult(), false, "", err);
                 std::fprintf(stderr, "woc-cid-vision: grab failed (#%d, backoff %dms): %s\n",
                              failStreak, backoff, err.c_str());
                 std::fflush(stderr);
@@ -559,6 +604,8 @@ int main(int argc, char **argv) {
         }
 
         failStreak = 0;
+        framesRead++;
+        const int64_t afterGrab = nowMs();
         if (!loggedGrabOk) {
             loggedGrabOk = true;
             std::fprintf(stderr, "woc-cid-vision: first center grab ok (%ux%u %s)\n",
@@ -567,31 +614,58 @@ int main(int argc, char **argv) {
         }
 
         const uint64_t fp = computeRegionFingerprint(frameBuf.data(), fw, fh, fmt);
-        if (fp != 0 && fp == lastFrameFp && !pipeline.needsConfirmation()) {
+        const bool fpUnchanged = (framesRead > 1 && fp != 0 && fp == lastFrameFp);
+        lastFrameFp = fp;
+
+        if (fpUnchanged && lastCardValid && cachedLane.active && !pipeline.needsConfirmation() && !bridging) {
             staticStreak++;
-            nextGrabAt = nowMs() + (lastLaneActive ? kGrabStaticMs : kGrabNoCardMs);
+            laneDeadline = afterGrab + 1500;
+            nextGrabAt = afterGrab + kGrabStaticMs;
             continue;
         }
-        lastFrameFp = fp;
         staticStreak = 0;
 
         cockpit_vision::LaneResult lane;
         cockpit_vision::JunctionResult junc;
         cockpit_vision::CardBox card;
         int side = 0;
-        pipeline.processFrame(frameBuf.data(), fw, fh, fmt, cfg, true, false, &lane, &junc, &side, &card);
+        pipeline.processFrame(frameBuf.data(), fw, fh, fmt, cfg, true, true, &lane, &junc, &side, &card);
 
+        const bool wasBridging = bridging;
+        bridging = false;
+        if (lane.active && !pipeline.needsConfirmation()) {
+            laneDeadline = afterGrab + 1500;
+        } else if (!lane.active && !junc.media && cachedLane.active &&
+                   afterGrab < laneDeadline && lane.appName != "google" &&
+                   (wasBridging || !card.valid || card.dashboard != cachedCard.dashboard ||
+                    pipeline.needsConfirmation() || lane.appName == "unknown")) {
+            bridging = true;
+            lane = cachedLane;
+        } else if (!lane.active) {
+            laneDeadline = 0;
+        }
+        cachedLane = lane;
+        cachedCard = card;
+        lastCardValid = card.valid || lane.active || junc.active;
+        if (lastCardValid || lane.appName != "unknown" || pipeline.needsConfirmation())
+            missingCards = 0;
+        else if (++missingCards == 3)
+            pipeline.reset();
+
+        std::string curSpec;
         if (lane.active) {
             bool hasUnclassified = false;
-            const std::string spec = buildLaneSpec(lane.lanes, &hasUnclassified);
-            if (!lastLaneActive || lane.img.hash != lastLaneHash || spec != lastSpec) {
+            curSpec = buildLaneSpec(lane.lanes, &hasUnclassified);
+            if (!lastLaneActive || lane.img.hash != lastLaneHash || curSpec != lastSpec) {
                 lastLaneActive = true;
                 lastLaneHash = lane.img.hash;
-                lastSpec = spec;
-                publishLane(shmDir, lane, spec, hasUnclassified, &lastRgbaHash);
+                lastSpec = curSpec;
+                publishLane(shmDir, lane, curSpec, hasUnclassified, &lastRgbaHash);
+                writeDiag("ok", fw, fh, fmt, card, lane, junc.active, curSpec, "");
+                lastDiagAt = afterGrab;
                 std::fprintf(stderr, "woc-cid-vision: lane active app=%s roi=%s %ux%u spec=\"%s\" unclass=%d\n",
                              lane.appName.c_str(), lane.roiName.c_str(),
-                             lane.img.w, lane.img.h, spec.c_str(), hasUnclassified ? 1 : 0);
+                             lane.img.w, lane.img.h, curSpec.c_str(), hasUnclassified ? 1 : 0);
                 std::fflush(stderr);
             }
         } else if (lastLaneActive) {
@@ -599,13 +673,20 @@ int main(int argc, char **argv) {
             lastLaneHash = 0;
             lastSpec.clear();
             publishInactive(shmDir);
+            writeDiag("ok", fw, fh, fmt, card, lane, junc.active, "", "");
+            lastDiagAt = afterGrab;
             std::fprintf(stderr, "woc-cid-vision: lane cleared\n");
             std::fflush(stderr);
         }
 
-        const int delay = pipeline.needsConfirmation() ? 220
-                          : (card.valid ? kGrabChangingMs : kGrabNoCardMs);
-        nextGrabAt = nowMs() + delay;
+        if (lastDiagAt == 0 || afterGrab - lastDiagAt >= 4000) {
+            writeDiag("ok", fw, fh, fmt, card, lane, junc.active, curSpec, "");
+            lastDiagAt = afterGrab;
+        }
+
+        const int delay = (bridging || pipeline.needsConfirmation()) ? 180
+                          : (lastCardValid ? kGrabChangingMs : kGrabNoCardMs);
+        nextGrabAt = afterGrab + delay;
     }
 
     publishInactive(shmDir);

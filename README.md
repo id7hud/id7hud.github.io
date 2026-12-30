@@ -6,8 +6,8 @@
 
 | 组件 | 版本 | 说明 |
 |---|---|---|
-| `robertn_waze_cluster` | `0.12.45` | 车机端 Studio 中文图形控制面板 |
-| `waze-on-cluster` | `0.22.34` | 仪表与 HUD 地图后台渲染、去背景与按需高德中控车道视觉服务 |
+| `robertn_waze_cluster` | `0.12.46` | 车机端 Studio 中文图形控制面板 |
+| `waze-on-cluster` | `0.22.35` | 仪表与 HUD 地图后台渲染、去背景与按需高德中控车道视觉服务 |
 | `cluster-render` | `0.11.6` | 原版最新渲染引擎，修复 ID7 地图平移闪烁与场景切换停顿 |
 | `mgu-inputgate` | `1.3.1` | iDrive 旋钮硬件直管模块，彻底防止左拨退出程序 |
 

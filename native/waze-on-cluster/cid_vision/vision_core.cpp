@@ -2285,8 +2285,8 @@ void VisionPipeline::processFrame(const uint8_t *frame, uint32_t fw, uint32_t fh
     //   baidu   -> junction only (Baidu & Apple Maps have native SOME/IP lanes)
     //   google  -> skip both (native lanes, no real-view junction)
     //   unknown -> skip both (blocks BMW Home music covers & non-nav menus)
-    const bool allowJunc = needJunc && (appName == "amap" || appName == "baidu");
-    const bool allowLane = needLane && (appName == "amap");
+    const bool allowJunc = needJunc && (card.valid || appName == "amap" || appName == "baidu") && (appName != "google");
+    const bool allowLane = needLane && (card.valid || appName == "amap") && (appName != "google");
 
     auto sameBox = [](const RoiPct &a, const RoiPct &b) {
         return std::fabs(a.x-b.x) < 2 && std::fabs(a.y-b.y) < 2 &&

@@ -2,7 +2,7 @@
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
-<title>基于iDrive-Apps开源版修改 · 全功能模拟器 (v0.22.34 / Studio v0.12.45)</title>
+<title>基于iDrive-Apps开源版修改 · 全功能模拟器 (v0.22.35 / Studio v0.12.46)</title>
 <style>
   :root {
     --bg: #040810;
@@ -99,7 +99,7 @@
 <div class="topbar">
   <div class="title">
     <span>基于iDrive-Apps开源版修改 · 小白学摄影：370276346</span>
-    <span class="badge">waze-on-cluster 0.22.34 · Studio 0.12.45</span>
+    <span class="badge">waze-on-cluster 0.22.35 · Studio 0.12.46</span>
   </div>
   <div class="controls">
     <select id="sceneSel" title="选择测试地图场景">
@@ -1244,7 +1244,7 @@ function renderIpcLog() {
   ).join('') || '<div class="ipc-row" style="color:#58708c">点击中控屏任意按钮或拖动滑块，此处实时显示发往 waze-on-cluster / patchd 的控制报文…</div>';
 }
 
-const PAGE_SIM_VERSION = '0.22.34';
+const PAGE_SIM_VERSION = '0.22.35';
 function applyState(st) {
   if (st && st.simVersion && st.simVersion !== PAGE_SIM_VERSION) {
     location.reload();

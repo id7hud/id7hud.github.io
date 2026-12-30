@@ -65,6 +65,28 @@ public:
             return;
         last_poll_ms_ = now_ms;
 
+        /* Rate-limited diagnostic relay from woc-cid-vision/diag.txt into waze-on-cluster.log */
+        if (diag_logs_ < 25 && (last_diag_log_ms_ == 0 || now_ms - last_diag_log_ms_ >= 8000)) {
+            FILE *dfp = std::fopen((dir_ + "/diag.txt").c_str(), "rb");
+            if (dfp) {
+                char dbuf[320];
+                const size_t dn = std::fread(dbuf, 1, sizeof(dbuf) - 1, dfp);
+                std::fclose(dfp);
+                while (dn > 0 && (dbuf[dn - 1] == '\n' || dbuf[dn - 1] == '\r'))
+                    break;
+                dbuf[dn] = '\0';
+                std::string dstr(dbuf);
+                while (!dstr.empty() && (dstr.back() == '\n' || dstr.back() == '\r'))
+                    dstr.pop_back();
+                if (!dstr.empty() && dstr != last_diag_str_) {
+                    last_diag_str_ = dstr;
+                    last_diag_log_ms_ = now_ms;
+                    diag_logs_++;
+                    log_info("guidance: CID vision diag: %s", dstr.c_str());
+                }
+            }
+        }
+
         const std::string spec_path = dir_ + "/lane.spec";
         struct stat st;
         if (::stat(spec_path.c_str(), &st) != 0)
@@ -211,6 +233,9 @@ private:
     std::string last_spec_;
     std::vector<uint8_t> raw_rgba_;
     unsigned raw_w_ = 0, raw_h_ = 0;
+    int64_t last_diag_log_ms_ = 0;
+    unsigned diag_logs_ = 0;
+    std::string last_diag_str_;
 };
 
 }  // namespace woc
