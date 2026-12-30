@@ -10,8 +10,8 @@ APP = ROOT / 'apps' / 'robertn_waze_cluster'
 WOC = ROOT / 'native' / 'waze-on-cluster'
 MTIME = 1792281600  # fixed deterministic mtime
 
-GH_OWNER = os.environ.get('G38_GH_OWNER', 'yuanfangdejia333')
-GH_REPO = os.environ.get('G38_GH_REPO', 'bmw-id7-hud-maps')
+GH_OWNER = os.environ.get('G38_GH_OWNER', 'id7hud')
+GH_REPO = os.environ.get('G38_GH_REPO', 'id7hud.github.io')
 WOC_VER = '0.22.32'
 APP_VER = '0.12.43'
 CR_VER = '0.11.6'
@@ -313,7 +313,7 @@ def catalog_with_base_url(base_url):
         comp['artifact']['url'] = f"{base_url}/{comp['artifact']['name']}"
     return (json.dumps(c, ensure_ascii=False, indent=2) + '\n').encode('utf-8')
 
-pages_base = f'https://{GH_OWNER}.github.io/{GH_REPO}'
+pages_base = f'https://{GH_OWNER}.github.io' if GH_REPO.lower() == f'{GH_OWNER.lower()}.github.io' else f'https://{GH_OWNER}.github.io/{GH_REPO}'
 rel_base = f'https://github.com/{GH_OWNER}/{GH_REPO}/releases/download/catalog'
 
 # Clean stale versioned tarballs in docs/ before writing current ones

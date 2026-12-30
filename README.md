@@ -2,7 +2,7 @@
 
 > 本项目基于 Robert Nisipeanu 开源的 [robertnisipeanu/idrive-apps](https://github.com/robertnisipeanu/idrive-apps) 与 [robertnisipeanu/idrive7-apps](https://github.com/robertnisipeanu/idrive7-apps) 按 **GPL-3.0-or-later** 协议二次修改，完整保留原仓库版权声明及第三方组件许可证。
 >
-> 作者标识：**小白学摄影：370276346** · 演示与在线源主页：https://yuanfangdejia333.github.io/bmw-id7-hud-maps/
+> 作者标识：**小白学摄影：370276346** · 演示与在线源主页：https://id7hud.github.io/
 
 | 组件 | 版本 | 说明 |
 |---|---|---|
@@ -44,7 +44,7 @@
 1. 打开宝马车机上的 [MGU Store](https://github.com/robertnisipeanu/mgu-store)，进入 **Sources → Add source**。
 2. 输入以下在线源地址：
    ```text
-   yuanfangdejia333.github.io/bmw-id7-hud-maps/catalog.json
+   id7hud.github.io/catalog.json
    ```
 3. 在应用列表中找到 **基于iDrive-Apps开源版修改 · HUD导航投屏** 点击安装，系统会自动按顺序安装全部 4 个依赖组件。
 
