@@ -336,7 +336,7 @@ var MAP_STATE = path.join(STATE_DIR, 'map.state.conf');
 var MAP_KEYS = [
     'cluster', 'hud', 'hud_nav_only', 'hud_fps', 'hud_width_pct', 'hud_offset_x', 'hud_offset_y', 'hud_keep_shown',
     'hud_map_mode', 'hud_trigger_m', 'hud_zoom', 'hud_zoom_pct', 'hud_crop_left', 'hud_crop_right', 'hud_ceil_y', 'hud_floor_y', 'hud_card', 'hud_show_arrow', 'hud_show_road',
-    'hud_show_eta', 'hud_show_lanes', 'hud_lanes_anchor', 'hud_card_plate', 'hud_card_size',
+    'hud_show_eta', 'hud_show_lanes', 'hud_lanes_anchor', 'hud_lanes_style', 'hud_card_plate', 'hud_card_size',
     'hud_card_x', 'hud_card_y', 'hud_card_swap', 'hud_arrow_size', 'hud_arrow_x', 'hud_arrow_y',
     'hud_road_size', 'hud_road_x', 'hud_road_y', 'hud_eta_size', 'hud_eta_x', 'hud_eta_y',
     'hud_arrow_col', 'hud_text_col', 'hud_speed_arrow', 'hud_speed_arrow_size', 'hud_speed_arrow_x', 'hud_speed_arrow_y',
@@ -548,7 +548,7 @@ var MAX_OWN = 16;
 var MAP_DEFAULTS = {
     cluster: 1, hud: 1, hud_nav_only: 0, hud_fps: 20, hud_width_pct: 65, hud_offset_x: 230, hud_offset_y: 0, hud_keep_shown: 0,
     hud_map_mode: 0, hud_trigger_m: 350, hud_zoom: 0, hud_zoom_pct: 150, hud_crop_left: 18, hud_crop_right: 0, hud_ceil_y: 0, hud_floor_y: 90, hud_card: 1, hud_show_arrow: 1, hud_show_road: 1,
-    hud_show_eta: 1, hud_show_lanes: 1, hud_lanes_anchor: 0, hud_card_plate: 0, hud_card_size: 100,
+    hud_show_eta: 1, hud_show_lanes: 1, hud_lanes_anchor: 0, hud_lanes_style: 0, hud_card_plate: 0, hud_card_size: 100,
     hud_card_x: -80, hud_card_y: 20, hud_card_swap: 0,
     hud_arrow_size: 115, hud_arrow_x: 0, hud_arrow_y: 0,
     hud_road_size: 100, hud_road_x: 0, hud_road_y: 0,

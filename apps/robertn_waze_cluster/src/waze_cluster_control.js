@@ -182,7 +182,7 @@ const CARD_COLORS = [
 const HUD_ONLY_DEFAULTS = {
     hud_fps: 20,
     hud_map_mode: 0, hud_trigger_m: 350, hud_zoom: 0, hud_zoom_pct: 150, hud_crop_left: 18, hud_crop_right: 0, hud_ceil_y: 0, hud_floor_y: 90,
-    hud_card: 1, hud_show_arrow: 1, hud_show_road: 1, hud_show_eta: 1, hud_show_lanes: 1, hud_lanes_anchor: 0, hud_card_plate: 0,
+    hud_card: 1, hud_show_arrow: 1, hud_show_road: 1, hud_show_eta: 1, hud_show_lanes: 1, hud_lanes_anchor: 0, hud_lanes_style: 0, hud_card_plate: 0,
     hud_card_size: 100, hud_card_x: -80, hud_card_y: 20, hud_card_swap: 0,
     hud_arrow_size: 115, hud_arrow_x: 0, hud_arrow_y: 0,
     hud_road_size: 100, hud_road_x: 0, hud_road_y: 0,
@@ -1085,6 +1085,18 @@ class WazeClusterControl extends EventEmitter {
         const val = mode === 'top_left' ? 1 : 0;
         /* Reset fine-tune offset on 1-tap switch so it snaps cleanly to the chosen corner */
         this._setHudConfig({ hud_card: 1, hud_show_lanes: 1, hud_lanes_anchor: val, hud_speed_arrow_x: 0, hud_speed_arrow_y: 0 });
+    }
+
+    hudLanesStyle() {
+        const v = this._hudVal('hud_lanes_style');
+        if (v === 1) return 'raw';
+        if (v === 0) return 'vector';
+        return null;
+    }
+    setHudLanesStyle(mode) {
+        if (!this.canChangeHudConfig()) return;
+        const val = mode === 'raw' ? 1 : 0;
+        this._setHudConfig({ hud_card: 1, hud_show_lanes: 1, hud_lanes_style: val });
     }
 
     hudCardPreset() {

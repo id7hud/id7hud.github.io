@@ -12,8 +12,8 @@ MTIME = 1792281600  # fixed deterministic mtime
 
 GH_OWNER = os.environ.get('G38_GH_OWNER', 'id7hud')
 GH_REPO = os.environ.get('G38_GH_REPO', 'id7hud.github.io')
-WOC_VER = '0.22.32'
-APP_VER = '0.12.43'
+WOC_VER = '0.22.33'
+APP_VER = '0.12.44'
 CR_VER = '0.11.6'
 IG_VER = '1.3.1'
 IG_SRC = P(os.environ.get('G38_IG_SRC', str(ROOT.parent / 'upstream-original' / 'idrive7-apps' / 'kit' / 'renderd' / 'inputgate' / 'tool')))
@@ -32,6 +32,8 @@ app_tgz_out.write_bytes(app_tgz_bytes)
 # 2. Rebuild waze-on-cluster@<WOC_VER>.tgz from official 0.21.1 release tarball
 new_woc_bin = (ROOT / 'build_target' / 'waze-on-cluster').read_bytes()
 new_wocpatch = (ROOT / 'build_target' / 'libwocpatch.so').read_bytes()
+new_cid_vision = (ROOT / 'build_target' / 'woc-cid-vision').read_bytes()
+new_cid_unit = (WOC / 'systemd' / 'woc-cid-vision.service').read_bytes().replace(b'\r\n', b'\n')
 new_patchd = (WOC / 'patch' / 'patchd.js').read_bytes().replace(b'\r\n', b'\n')
 new_conf = (WOC / 'waze-on-cluster.conf').read_bytes().replace(b'\r\n', b'\n')
 
@@ -57,8 +59,22 @@ with tarfile.open(UP / 'waze-on-cluster@0.21.1.tgz', 'r:gz') as tf:
             data, mode = replacements[ti.name]
         members.append((ti.name, data, mode))
 
+# Append our on-demand CID lane vision helper binary and systemd unit
+members.append(('files/woc-cid-vision', new_cid_vision, 0o755))
+members.append(('units/woc-cid-vision.service', new_cid_unit, 0o644))
+
 assert comp_json is not None, 'component.json missing'
 by_name = {name: data for name, data, _ in members}
+if not any(isinstance(e, dict) and e.get('path') == 'woc-cid-vision' for e in comp_json.get('files', [])):
+    comp_json.setdefault('files', []).append({'path': 'woc-cid-vision', 'mode': '0755'})
+if not any(isinstance(e, dict) and e.get('name') == 'woc-cid-vision.service' for e in comp_json.get('units', [])):
+    comp_json.setdefault('units', []).append({'name': 'woc-cid-vision.service'})
+if not any(isinstance(e, dict) and e.get('unit') == 'woc-cid-vision.service' for e in comp_json.get('enable', [])):
+    comp_json.setdefault('enable', []).append({'unit': 'woc-cid-vision.service', 'target': 'multi-user.target'})
+if 'woc-cid-vision' not in comp_json.get('recmgr', []):
+    comp_json.setdefault('recmgr', []).append('woc-cid-vision')
+if 'woc-cid-vision.service' not in comp_json.get('restart', []):
+    comp_json.setdefault('restart', []).append('woc-cid-vision.service')
 comp_json['version'] = WOC_VER
 comp_json['description'] = (
     'Runs the cluster and HUD map in the background with G38 day/night HUD '
@@ -361,6 +377,8 @@ with tarfile.open(bundle_out, 'r:gz') as outer:
                     actual = sha256_bytes(wmap[f'{pref}/{e["path"]}'])
                     assert actual == e['sha256'], f'SHA mismatch on {pref}/{e["path"]}'
         assert wmap['files/waze-on-cluster'][:4] == b'\x7fELF'
+        assert wmap['files/woc-cid-vision'][:4] == b'\x7fELF'
+        assert b'\r' not in wmap['units/woc-cid-vision.service'], 'woc-cid-vision.service must use LF'
     app_buf = io.BytesIO(outer.extractfile(f'robertn_waze_cluster@{APP_VER}.tgz').read())
     with tarfile.open(fileobj=app_buf, mode='r:gz') as atf:
         amap = {m.name: atf.extractfile(m).read() for m in atf.getmembers() if m.isfile()}

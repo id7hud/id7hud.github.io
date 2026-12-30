@@ -96,6 +96,11 @@ public:
     void set_hud_show_eta(bool on);
     void set_hud_show_lanes(bool on);
     void set_hud_lanes_anchor(unsigned anchor);
+    void set_hud_lanes_style(unsigned style);
+    void set_vision_lanes(const std::string &spec, const std::vector<uint8_t> *raw_rgba,
+                          unsigned raw_w, unsigned raw_h, bool has_unclassified);
+    bool hud_show_lanes_on() const { return base_.hud_show_lanes; }
+    bool hud_enabled_on() const { return hud_on_; }
     void set_hud_card_plate(bool dark_plate);
     void set_hud_card_size(unsigned pct);
     void set_hud_card_offset(int dx, int dy);
@@ -240,6 +245,10 @@ private:
     std::vector<uint8_t> hud_road_;
     std::vector<uint8_t> hud_eta_;
     std::vector<uint8_t> hud_speed_arrow_;
+    std::string vision_lane_spec_;
+    std::vector<uint8_t> vision_lane_raw_;
+    unsigned vision_lane_rw_ = 0, vision_lane_rh_ = 0;
+    bool vision_lane_unclass_ = false;
     std::vector<uint8_t> live_lane_px_;
     unsigned live_lane_w_ = 0, live_lane_h_ = 0;
     bool live_lane_active_ = false;

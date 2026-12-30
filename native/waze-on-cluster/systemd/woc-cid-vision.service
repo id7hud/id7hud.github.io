@@ -1,0 +1,26 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# On-demand low-priority CID lane vision helper for Amap CarPlay HUD lanes.
+[Unit]
+Description=waze-on-cluster: on-demand CID lane vision helper
+RequiresMountsFor=/var/opt
+After=local-fs.target waze-on-cluster.service
+
+[Service]
+Type=simple
+User=hmi_5000
+Group=hmi_5000
+SupplementaryGroups=tm_oap_app
+Environment=XDG_RUNTIME_DIR=/run/wayland
+Environment=WAYLAND_DISPLAY=wayland-0
+ExecStartPre=-+/bin/sh -c 'mkdir -p /dev/shm/woc-vision && rm -f /dev/shm/woc-vision/center.rgb /dev/shm/woc-vision/lane.spec* /dev/shm/woc-vision/lane.rgba* /dev/shm/woc-vision/control.json* && chown hmi_5000:tm_oap_app /dev/shm/woc-vision && chmod 0777 /dev/shm/woc-vision'
+ExecStart=/var/opt/waze-on-cluster/current/woc-cid-vision --shm /dev/shm/woc-vision
+Slice=standard.slice
+Nice=10
+MemoryLimit=96M
+TasksMax=32
+LimitCORE=0
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target

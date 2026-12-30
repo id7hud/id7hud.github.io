@@ -207,6 +207,7 @@ ctrl.render.send = (msg) => {
         if (msg.hud_show_eta !== undefined) backend.hud_show_eta = num('hud_show_eta') ? 1 : 0;
         if (msg.hud_show_lanes !== undefined) backend.hud_show_lanes = num('hud_show_lanes') ? 1 : 0;
         if (msg.hud_lanes_anchor !== undefined) backend.hud_lanes_anchor = num('hud_lanes_anchor') ? 1 : 0;
+        if (msg.hud_lanes_style !== undefined) backend.hud_lanes_style = num('hud_lanes_style') ? 1 : 0;
         if (msg.hud_card_plate !== undefined) backend.hud_card_plate = num('hud_card_plate') ? 1 : 0;
         if (msg.hud_card_size !== undefined) backend.hud_card_size = clamp(num('hud_card_size'), 75, 150);
         if (msg.hud_card_x !== undefined) backend.hud_card_x = clamp(num('hud_card_x'), -400, 400);
@@ -340,7 +341,7 @@ function getPublicState() {
     updateHudPopup(now);
     const previewRemainSec = backend.hud_preview ? Math.max(0, Math.ceil((sim.hudPreviewUntil - now) / 1000)) : 0;
     return {
-        simVersion: '0.22.32',
+        simVersion: '0.22.33',
         backend,
         patch: patchBackend,
         studio: {

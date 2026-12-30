@@ -278,6 +278,29 @@ void MapFeeds::set_hud_lanes_anchor(unsigned anchor)
         hud_->set_hud_lanes_anchor(base_.hud_lanes_anchor);
 }
 
+void MapFeeds::set_hud_lanes_style(unsigned style)
+{
+    base_.hud_lanes_style = style ? 1u : 0u;
+    send_hud_card();
+}
+
+void MapFeeds::set_vision_lanes(const std::string &spec, const std::vector<uint8_t> *raw_rgba,
+                                unsigned raw_w, unsigned raw_h, bool has_unclassified)
+{
+    vision_lane_spec_ = spec;
+    vision_lane_unclass_ = has_unclassified;
+    if (raw_rgba && raw_w > 0 && raw_h > 0 && raw_rgba->size() == (size_t)raw_w * raw_h * 4) {
+        vision_lane_raw_ = *raw_rgba;
+        vision_lane_rw_ = raw_w;
+        vision_lane_rh_ = raw_h;
+    } else {
+        vision_lane_raw_.clear();
+        vision_lane_rw_ = 0;
+        vision_lane_rh_ = 0;
+    }
+    send_hud_card();
+}
+
 void MapFeeds::set_hud_card_plate(bool dark_plate)
 {
     base_.hud_card_plate = dark_plate;
@@ -562,8 +585,59 @@ void MapFeeds::send_hud_card()
         } else {
             hud_->set_hud_eta(nullptr, 0, 0);
         }
-        if (base_.hud_show_lanes && !maneuver_.lanes.empty()) {
-            render_hud_lanes(maneuver_, &hud_speed_arrow_, &lw, &lh, base_.hud_card_plate, base_.hud_arrow_col);
+        if (base_.hud_show_lanes) {
+            const bool have_native = !maneuver_.lanes.empty();
+            const bool have_vis_spec = !vision_lane_spec_.empty();
+            const bool have_vis_raw = !vision_lane_raw_.empty() && vision_lane_rw_ > 0 && vision_lane_rh_ > 0;
+            const bool use_raw = !have_native && have_vis_raw &&
+                                 (base_.hud_lanes_style == 1u || vision_lane_unclass_ || !have_vis_spec);
+            if (have_native) {
+                render_hud_lanes(maneuver_, &hud_speed_arrow_, &lw, &lh, base_.hud_card_plate, base_.hud_arrow_col);
+            } else if (use_raw) {
+                lh = kHudLanesH;
+                unsigned tw = (unsigned)std::lround((double)vision_lane_rw_ * (double)lh / (double)vision_lane_rh_);
+                if (tw < 44) tw = 44;
+                if (tw > 320) tw = 320;
+                tw &= ~1u;
+                lw = tw;
+                hud_speed_arrow_.assign((size_t)lw * lh * 4, 0);
+                for (unsigned dy = 0; dy < lh; dy++) {
+                    const float sy = ((float)dy + 0.5f) * (float)vision_lane_rh_ / (float)lh - 0.5f;
+                    const int y0 = std::max(0, std::min((int)vision_lane_rh_ - 1, (int)std::floor(sy)));
+                    const int y1 = std::min((int)vision_lane_rh_ - 1, y0 + 1);
+                    const float fy = std::max(0.0f, std::min(1.0f, sy - (float)y0));
+                    for (unsigned dx = 0; dx < lw; dx++) {
+                        const float sx = ((float)dx + 0.5f) * (float)vision_lane_rw_ / (float)lw - 0.5f;
+                        const int x0 = std::max(0, std::min((int)vision_lane_rw_ - 1, (int)std::floor(sx)));
+                        const int x1 = std::min((int)vision_lane_rw_ - 1, x0 + 1);
+                        const float fx = std::max(0.0f, std::min(1.0f, sx - (float)x0));
+                        const uint8_t *p00 = &vision_lane_raw_[((size_t)y0 * vision_lane_rw_ + (size_t)x0) * 4];
+                        const uint8_t *p10 = &vision_lane_raw_[((size_t)y0 * vision_lane_rw_ + (size_t)x1) * 4];
+                        const uint8_t *p01 = &vision_lane_raw_[((size_t)y1 * vision_lane_rw_ + (size_t)x0) * 4];
+                        const uint8_t *p11 = &vision_lane_raw_[((size_t)y1 * vision_lane_rw_ + (size_t)x1) * 4];
+                        float ch[4];
+                        for (int k = 0; k < 4; k++) {
+                            const float top = p00[k] * (1.0f - fx) + p10[k] * fx;
+                            const float bot = p01[k] * (1.0f - fx) + p11[k] * fx;
+                            ch[k] = top * (1.0f - fy) + bot * fy;
+                        }
+                        uint8_t *dst = &hud_speed_arrow_[((size_t)dy * lw + (size_t)dx) * 4];
+                        if (ch[3] < 24.0f) {
+                            dst[0] = dst[1] = dst[2] = dst[3] = 0;
+                        } else {
+                            /* Boost brightness slightly for additive windshield HUD clarity. */
+                            dst[0] = (uint8_t)std::min(255.0f, ch[0] * 1.15f);
+                            dst[1] = (uint8_t)std::min(255.0f, ch[1] * 1.15f);
+                            dst[2] = (uint8_t)std::min(255.0f, ch[2] * 1.15f);
+                            dst[3] = (uint8_t)std::min(255.0f, ch[3] * 1.08f);
+                        }
+                    }
+                }
+            } else if (have_vis_spec) {
+                Maneuver vm = maneuver_;
+                vm.lanes = vision_lane_spec_;
+                render_hud_lanes(vm, &hud_speed_arrow_, &lw, &lh, base_.hud_card_plate, base_.hud_arrow_col);
+            }
             if (lw && lh && !hud_speed_arrow_.empty())
                 hud_->set_hud_speed_arrow(&hud_speed_arrow_, lw, lh);
             else
@@ -876,6 +950,7 @@ FeedStatus MapFeeds::status(const std::string &decode, const std::string &stream
     s.hud_show_eta = base_.hud_show_eta;
     s.hud_show_lanes = base_.hud_show_lanes;
     s.hud_lanes_anchor = base_.hud_lanes_anchor;
+    s.hud_lanes_style = base_.hud_lanes_style;
     s.hud_card_plate = base_.hud_card_plate;
     s.hud_card_size = base_.hud_card_size;
     s.hud_card_x = base_.hud_card_x;

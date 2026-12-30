@@ -58,6 +58,7 @@
 #include "block_pack.h"
 #include "map_feed.h"
 #include "map_feeds.h"
+#include "cid_vision_client.h"
 #include "map_geometry.h"
 #include "map_state.h"
 #include "refused.h"
@@ -117,6 +118,7 @@ std::string status_line(const FeedStatus &s, const TurnCardSetting &card, const 
            ",\"hud_show_eta\":" + (s.hud_show_eta ? "1" : "0") +
            ",\"hud_show_lanes\":" + (s.hud_show_lanes ? "1" : "0") +
            ",\"hud_lanes_anchor\":" + std::to_string(s.hud_lanes_anchor) +
+           ",\"hud_lanes_style\":" + std::to_string(s.hud_lanes_style) +
            ",\"hud_card_plate\":" + (s.hud_card_plate ? "1" : "0") +
            ",\"hud_card_size\":" + std::to_string(s.hud_card_size) +
            ",\"hud_card_x\":" + std::to_string(s.hud_card_x) +
@@ -319,6 +321,7 @@ public:
             if (get_long("hud_show_eta", &val) && (val == 0 || val == 1)) { handled = true; feeds_->set_hud_show_eta(val == 1); }
             if (get_long("hud_show_lanes", &val) && (val == 0 || val == 1)) { handled = true; feeds_->set_hud_show_lanes(val == 1); }
             if (get_long("hud_lanes_anchor", &val) && (val == 0 || val == 1)) { handled = true; feeds_->set_hud_lanes_anchor((unsigned)val); }
+            if (get_long("hud_lanes_style", &val) && (val == 0 || val == 1)) { handled = true; feeds_->set_hud_lanes_style((unsigned)val); }
             if (get_long("hud_card_plate", &val) && (val == 0 || val == 1)) { handled = true; feeds_->set_hud_card_plate(val == 1); }
             if (get_long("hud_card_size", &val) && val >= 75 && val <= 150) { handled = true; feeds_->set_hud_card_size((unsigned)val); }
             if (msg.count("hud_card_x") || msg.count("hud_card_y")) {
@@ -778,7 +781,7 @@ int serve(Config cfg)
         {"hud_keep_shown", 0, 1},
         {"hud_map_mode", 0, 2},     {"hud_trigger_m", 50, 2000},     {"hud_zoom", 0, 1},          {"hud_zoom_pct", 110, 220}, {"hud_crop_left", 0, 45}, {"hud_crop_right", 0, 45}, {"hud_ceil_y", 0, 240}, {"hud_floor_y", 0, 200},
         {"hud_card", 0, 1},         {"hud_show_arrow", 0, 1},        {"hud_show_road", 0, 1},
-        {"hud_show_eta", 0, 1},     {"hud_show_lanes", 0, 1},        {"hud_lanes_anchor", 0, 1},      {"hud_card_plate", 0, 1},        {"hud_card_size", 75, 150},
+        {"hud_show_eta", 0, 1},     {"hud_show_lanes", 0, 1},        {"hud_lanes_anchor", 0, 1},      {"hud_lanes_style", 0, 1}, {"hud_card_plate", 0, 1},        {"hud_card_size", 75, 150},
         {"hud_card_x", -400, 400},  {"hud_card_y", -240, 480},       {"hud_card_swap", 0, 1},
         {"hud_arrow_size", 75, 200},{"hud_arrow_x", -400, 560},      {"hud_arrow_y", -240, 480},
         {"hud_road_size", 75, 150}, {"hud_road_x", -480, 480},       {"hud_road_y", -240, 480},
@@ -858,6 +861,7 @@ int serve(Config cfg)
     fc.hud_show_eta = cfg.num("hud_show_eta") != 0;
     fc.hud_show_lanes = cfg.num("hud_show_lanes") != 0;
     fc.hud_lanes_anchor = (unsigned)cfg.num("hud_lanes_anchor");
+    fc.hud_lanes_style = (unsigned)cfg.num("hud_lanes_style");
     fc.hud_card_plate = cfg.num("hud_card_plate") != 0;
     fc.hud_card_size = (unsigned)cfg.num("hud_card_size");
     fc.hud_card_x = (int)cfg.num("hud_card_x");
@@ -957,6 +961,7 @@ int serve(Config cfg)
      * sig_fd). */
     GuidanceLink guidance;
     guidance.set_hook_socket(cfg.str("guidance_socket"));
+    CidVisionClient cid_vision;
     bool guided = false, guidance_tried = cfg.num("guidance") != 1;
     if (guidance_tried)
         log_info("guidance: off; the turn card shows the app's example only, and the map stays over BMW's route");
@@ -1051,6 +1056,10 @@ int serve(Config cfg)
         server.tick(now, guided && guidance.guiding() == 1);
         feed.set_bmw_route(guided && guidance.bmw_route());
         feed.set_nav_guiding(guiding_now, now);
+        const bool want_vision = !id8 && guiding_now && feed.hud_enabled_on() &&
+                                 feed.hud_show_lanes_on() && feed.maneuver().lanes.empty();
+        const std::string turn_key = std::to_string((int)feed.maneuver().kind) + "|" + feed.maneuver().road;
+        cid_vision.tick(now, want_vision, turn_key, &feed);
         /* Hosts choose their own layout. A HUD on its own keeps the map alone. */
         const bool phone = card.phone() && feed.cluster() && !feed.cluster()->hosted();
         if (!id8) layouts.tick(now, server.test_layout().empty() ? feed.host_layout() : server.test_layout(), phone, &producer);

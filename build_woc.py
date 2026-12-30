@@ -53,7 +53,7 @@ common_flags = [
     '-O2', '-DNDEBUG', '-fvisibility=hidden',
     '-ffunction-sections', '-fdata-sections', '-Wl,--gc-sections',
     '-Wl,--dynamic-linker=/lib/ld-linux-x86-64.so.2', '-s',
-    '-pthread', '-DWOC_VERSION="0.22.32"',
+    '-pthread', '-DWOC_VERSION="0.22.33"',
     *fields('CPPFLAGS'),
     '-isystem', '../cluster-render/dcsm/third_party/vsomeip/interface',
 ]
@@ -156,3 +156,45 @@ with open(out_patch, 'rb') as f:
                     if tup > pmax_glibc: pmax_glibc = tup
     assert pmax_glibc <= (2, 27), f'libwocpatch GLIBC too new: {pmax_glibc}'
     print(f'libwocpatch.so ELF OK! Max GLIBC = {pmax_glibc[0]}.{pmax_glibc[1]}, exports = {len(pexp)}')
+
+# Build woc-cid-vision (on-demand Amap/CarPlay CID lane vision daemon, GCC 7 libstdc++ ABI)
+out_vision = BUILD / 'woc-cid-vision'
+vision_cmd = [
+    'cc', *target,
+    '-O2', '-DNDEBUG', '-fvisibility=hidden',
+    '-ffunction-sections', '-fdata-sections', '-Wl,--gc-sections',
+    '-Wl,--dynamic-linker=/lib/ld-linux-x86-64.so.2', '-s',
+    '-pthread',
+    *cxx_inc,
+    str(WOC / 'cid_vision' / 'main.cpp'),
+    str(WOC / 'cid_vision' / 'vision_core.cpp'),
+    '-x', 'none',
+    str(SYSROOT / 'usr/lib/x86_64-linux-gnu/libstdc++.so.6'),
+    str(SYSROOT / 'usr/lib/x86_64-linux-gnu/libgcc_s.so.1'),
+    '-lm', '-lpthread',
+    '-o', str(out_vision),
+]
+run(*vision_cmd)
+vraw = out_vision.read_bytes()
+print(f'Built {out_vision} ({len(vraw)} bytes)')
+with open(out_vision, 'rb') as f:
+    velf = ELFFile(f)
+    assert velf.header['e_machine'] == 'EM_X86_64', f"Bad arch: {velf.header['e_machine']}"
+    assert b'_ZNSt3__1' not in vraw, 'FATAL: libc++ symbols leaked into woc-cid-vision!'
+    vver = velf.get_section_by_name('.gnu.version_r')
+    vmax_glibc = (0, 0)
+    vmax_glibcxx = (0, 0, 0)
+    if vver:
+        for _, aux in vver.iter_versions():
+            for v in aux:
+                m = re.match(r'GLIBC_(\d+)\.(\d+)', v.name)
+                if m:
+                    tup = (int(m.group(1)), int(m.group(2)))
+                    if tup > vmax_glibc: vmax_glibc = tup
+                m2 = re.match(r'GLIBCXX_(\d+)\.(\d+)(?:\.(\d+))?', v.name)
+                if m2:
+                    tup2 = (int(m2.group(1)), int(m2.group(2)), int(m2.group(3) or 0))
+                    if tup2 > vmax_glibcxx: vmax_glibcxx = tup2
+    assert vmax_glibc <= (2, 27), f'woc-cid-vision GLIBC too new: {vmax_glibc}'
+    assert vmax_glibcxx <= (3, 4, 25), f'woc-cid-vision GLIBCXX too new: {vmax_glibcxx}'
+    print(f'woc-cid-vision ELF OK! Max GLIBC = {vmax_glibc[0]}.{vmax_glibc[1]}, Max GLIBCXX = {vmax_glibcxx[0]}.{vmax_glibcxx[1]}.{vmax_glibcxx[2]}')

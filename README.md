@@ -6,8 +6,8 @@
 
 | 组件 | 版本 | 说明 |
 |---|---|---|
-| `robertn_waze_cluster` | `0.12.43` | 车机端 Studio 中文图形控制面板 |
-| `waze-on-cluster` | `0.22.32` | 仪表与 HUD 地图后台渲染与去背景服务 |
+| `robertn_waze_cluster` | `0.12.44` | 车机端 Studio 中文图形控制面板 |
+| `waze-on-cluster` | `0.22.33` | 仪表与 HUD 地图后台渲染、去背景与按需高德中控车道视觉服务 |
 | `cluster-render` | `0.11.6` | 原版最新渲染引擎，修复 ID7 地图平移闪烁与场景切换停顿 |
 | `mgu-inputgate` | `1.3.1` | iDrive 旋钮硬件直管模块，彻底防止左拨退出程序 |
 
@@ -71,7 +71,7 @@
 
 ### 3. 独立导航指引条与矢量车道指引
 - 转向箭头、距离路名、到达时间与剩余里程时间各自独立图层，支持居中缩放、颜色切换、左右互换及全屏自由微调。
-- 后台直接解析宝马原厂剩余里程与时间，同时读取 CarPlay 与车机导航车道数据绘制矢量车道排，支持左上角与右下角一键切换并保留位置大小微调。
+- 后台直接解析宝马原厂剩余里程与时间；苹果地图、百度地图、Google 地图走原生 CarPlay 车道协议，高德地图通过内置的低优先级按需中控视觉服务 `woc-cid-vision` 自动识别中控车道条并重绘为锐利矢量车道排（支持矢量重绘与高德原图两种样式切换，非导航时 0% CPU 休眠），支持左上角与右下角一键切换并保留位置大小微调。
 - 支持一键原地预览 HUD 20 秒，停车即可完成前挡位置调试。
 
 ### 4. Studio 中文控制界面与旋钮防退
@@ -134,5 +134,6 @@ node server.js
 - 上游项目版权归属：
   - `idrive-apps` 项目：`Copyright (C) 2026 Robert Nisipeanu`，采用 `GPL-3.0-or-later` 协议，其中 `cluster-render` 客户端与 kit 部分采用 `MPL-2.0` 协议，详见 [`LICENSES/MPL-2.0.txt`](LICENSES/MPL-2.0.txt)。
   - `mgu-inputgate` 模块：来自 `robertnisipeanu/idrive7-apps`，采用 `GPL-3.0-or-later` 协议。
+  - `cid_vision` 高德中控车道视觉识别核心：`vision_core.h` 与 `vision_core.cpp` 来自 `idrive7-cockpit-plus`，`Copyright (C) 2026 Hyperionism (ID7 Cockpit+ Contributors)`，采用 `GPL-3.0` 协议。
   - 第三方许可保留在各自原目录：中文字体包 `SIL OFL 1.1`、Roboto 字形 `Apache-2.0`、`qrcodegen` `MIT`、`vsomeip` 接口 `MPL-2.0`、`Intel Media SDK` 头文件 `MIT`。
 - **免责声明**：本软件为个人开源技术研究作品，与 BMW AG 无任何关联。行车期间请勿操作设置菜单，使用本软件所产生的一切风险由使用者自行承担。

@@ -13,18 +13,18 @@
 
 namespace woc {
 
-const char *const kMapStateKeys[62] = {
+const char *const kMapStateKeys[63] = {
     "cluster",           "hud",               "hud_nav_only",     "hud_fps",        "hud_width_pct",  "hud_offset_x",
     "hud_offset_y",      "hud_keep_shown",    "hud_map_mode",     "hud_trigger_m",  "hud_zoom",       "hud_zoom_pct",
     "hud_crop_left",     "hud_crop_right",    "hud_ceil_y",       "hud_floor_y",    "hud_card",       "hud_show_arrow",
-    "hud_show_road",     "hud_show_eta",      "hud_show_lanes",   "hud_lanes_anchor","hud_card_plate","hud_card_size",
-    "hud_card_x",        "hud_card_y",        "hud_card_swap",    "hud_arrow_size", "hud_arrow_x",    "hud_arrow_y",
-    "hud_road_size",     "hud_road_x",        "hud_road_y",       "hud_eta_size",   "hud_eta_x",      "hud_eta_y",
-    "hud_arrow_col",     "hud_text_col",      "hud_speed_arrow",  "hud_speed_arrow_size","hud_speed_arrow_x","hud_speed_arrow_y",
-    "hud_lanes",         "hud_bg_mode",       "hud_bg_fade",      "hud_bg_cut",     "hud_bg_detail",  "hud_bg_green",
-    "hud_bg_warm",       "hud_bg_gain",       "hud_bg_top",       "hud_bg_bottom",  "hud_bg_left",    "hud_bg_right",
-    "hud_bg_side",       "turn_card_alpha",   "turn_card_arrow_col","turn_card_text_col","turn_card_top_x","turn_card_top_y",
-    "turn_card_bot_x",   "turn_card_bot_y"};
+    "hud_show_road",     "hud_show_eta",      "hud_show_lanes",   "hud_lanes_anchor","hud_lanes_style","hud_card_plate",
+    "hud_card_size",     "hud_card_x",        "hud_card_y",       "hud_card_swap",  "hud_arrow_size", "hud_arrow_x",
+    "hud_arrow_y",       "hud_road_size",     "hud_road_x",       "hud_road_y",     "hud_eta_size",   "hud_eta_x",
+    "hud_eta_y",         "hud_arrow_col",     "hud_text_col",     "hud_speed_arrow","hud_speed_arrow_size","hud_speed_arrow_x",
+    "hud_speed_arrow_y", "hud_lanes",         "hud_bg_mode",      "hud_bg_fade",    "hud_bg_cut",     "hud_bg_detail",
+    "hud_bg_green",      "hud_bg_warm",       "hud_bg_gain",      "hud_bg_top",     "hud_bg_bottom",  "hud_bg_left",
+    "hud_bg_right",      "hud_bg_side",       "turn_card_alpha",  "turn_card_arrow_col","turn_card_text_col","turn_card_top_x",
+    "turn_card_top_y",   "turn_card_bot_x",   "turn_card_bot_y"};
 
 namespace {
 
