@@ -21,6 +21,13 @@
   a { color:var(--aqua); text-decoration:none; }
   a:hover { text-decoration:underline; }
   .foot { color:var(--muted); font-size:12px; text-align:center; margin-top:20px; }
+  .gallery-grid { display:grid; grid-template-columns:repeat(2,1fr); gap:14px; margin-top:14px; }
+  @media (max-width:720px) { .gallery-grid { grid-template-columns:1fr; } }
+  figure { margin:0; background:#070f1d; border:1px solid #1b3150; border-radius:10px; overflow:hidden; }
+  figure img { display:block; width:100%; height:auto; }
+  figcaption { padding:10px 12px; font-size:13px; color:#d4e4f7; }
+  figcaption strong { display:block; color:var(--aqua); margin-bottom:4px; font-size:14px; }
+  figcaption span { color:var(--muted); font-size:12px; line-height:1.5; display:block; }
 </style>
 </head>
 <body>
@@ -39,6 +46,61 @@
     <h2>在车机 MGU Store 添加在线源</h2>
     <p>打开宝马车机 <strong>MGU Store → Sources → Add source</strong>，输入以下地址即可自动拉取全部 4 个组件：</p>
     <code class="url">id7hud.github.io/catalog.json</code>
+  </div>
+
+  <div class="card">
+    <h2>界面与效果一览</h2>
+    <figure>
+      <img src="images/01-hud-cluster-preview.jpg" alt="HUD 与全液晶仪表双屏投屏效果">
+      <figcaption>
+        <strong>HUD 与全液晶仪表双屏联动</strong>
+        <span>前挡 HUD 支持日夜真黑去背景、左侧避让 5AU、独立转向箭头、矢量车道指引排以及到达时间与剩余里程时间同步显示，仪表盘同步显示中央导航地图与自定义转向卡片。</span>
+      </figcaption>
+    </figure>
+    <div class="gallery-grid">
+      <figure>
+        <img src="images/02-tab-overview.jpg" alt="概览与投屏">
+        <figcaption>
+          <strong>1. 概览与投屏</strong>
+          <span>五档投屏位置切换、驾驶员专属配置、CarPlay 日夜配色与隐藏原厂重复转向框。</span>
+        </figcaption>
+      </figure>
+      <figure>
+        <img src="images/03-tab-cluster-card.jpg" alt="仪表转向卡片">
+        <figcaption>
+          <strong>2. 仪表转向卡片</strong>
+          <span>卡片位置、缩放比例、底板透明度、箭头与文字配色及上下左右位置微调。</span>
+        </figcaption>
+      </figure>
+      <figure>
+        <img src="images/04-tab-hud-map.jpg" alt="HUD 地图与路口">
+        <figcaption>
+          <strong>3. HUD 地图与路口</strong>
+          <span>全屏常驻、路口自动弹出与仅指引条模式，可调地图大小、位置及上下保留边界。</span>
+        </figcaption>
+      </figure>
+      <figure>
+        <img src="images/05-tab-hud-bg.jpg" alt="HUD 去背景微调">
+        <figcaption>
+          <strong>4. HUD 去背景微调</strong>
+          <span>自动日夜与自定义真黑去背景、左右裁切避让 5AU、去背景强度及四边独立羽化。</span>
+        </figcaption>
+      </figure>
+      <figure>
+        <img src="images/06-tab-hud-guidance.jpg" alt="HUD 导航指引条">
+        <figcaption>
+          <strong>5. HUD 导航指引条</strong>
+          <span>完整自绘与原厂互补预设、独立图层开关，路面车道箭头支持左上角与右下角一键切换。</span>
+        </figcaption>
+      </figure>
+      <figure>
+        <img src="images/07-tab-system.jpg" alt="系统与日志">
+        <figcaption>
+          <strong>6. 系统与日志</strong>
+          <span>CarPlay 与 Android Auto 一键补丁、重启主机、一键应用预设参数及日志扫码下载。</span>
+        </figcaption>
+      </figure>
+    </div>
   </div>
 
   <div class="card">
