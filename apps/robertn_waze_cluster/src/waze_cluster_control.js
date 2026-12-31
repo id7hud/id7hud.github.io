@@ -436,7 +436,7 @@ function shownOnOf(rs) {
     const cluster = rs.cluster === 1, hud = rs.hud === 1, navOnly = rs.hud_nav_only === 1;
     if (cluster && hud) return navOnly ? 'hud_nav' : 'both';
     if (cluster) return 'cluster';
-    if (hud) return navOnly ? 'hud_nav' : 'hud';
+    if (hud) return 'hud';
     return 'off';
 }
 
@@ -742,12 +742,12 @@ class WazeClusterControl extends EventEmitter {
         const want = {
             cluster: choice === 'cluster' || choice === 'both' || choice === 'hud_nav',
             hud: choice === 'hud' || choice === 'hud_nav' || choice === 'both',
-            hud_nav_only: choice === 'hud_nav' ? 1 : 0,
+            hud_nav_only: (choice === 'hud' || choice === 'hud_nav') ? 1 : 0,
         };
         const changes = ['cluster', 'hud'].filter((d) => this._shows(d) !== want[d]).sort((a, b) => want[b] - want[a]);
         const pairs = changes.map((d) => [{ cmd: d, on: want[d] ? '1' : '0' }, { cmd: d, on: want[d] ? 1 : 0 }]);
         const curNav = this.renderStatus && this.renderStatus.hud_nav_only === 1 ? 1 : 0;
-        if (curNav !== want.hud_nav_only || choice === 'hud_nav') {
+        if (curNav !== want.hud_nav_only || choice === 'hud' || choice === 'hud_nav') {
             pairs.push([
                 { cmd: 'hud', hud_nav_only: String(want.hud_nav_only) },
                 { cmd: 'hud-config', settings: { hud_nav_only: want.hud_nav_only } },

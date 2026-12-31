@@ -502,6 +502,21 @@ int main(int argc, char **argv) {
     cockpit_vision::CardBox cachedCard;
     int64_t nextGrabAt = 0;
     int64_t lastDiagAt = 0;
+    int64_t lastSnapAt = 0;
+    int amapMissStreak = 0;
+
+    auto writeCidSnap = [&](const uint8_t *frame, uint32_t fw, uint32_t fh, cockpit_vision::PixelFormat fmt) {
+        const uint32_t pw = 640, ph = 240;
+        std::vector<uint8_t> rgb;
+        cockpit_vision::makePreviewRgb24(frame, fw, fh, fmt, pw, ph, &rgb);
+        char hdr[48];
+        const int hn = std::snprintf(hdr, sizeof(hdr), "P6\n%u %u\n255\n", pw, ph);
+        if (hn <= 0 || rgb.size() != (size_t)pw * ph * 3) return;
+        std::vector<uint8_t> blob((size_t)hn + rgb.size());
+        std::memcpy(blob.data(), hdr, (size_t)hn);
+        std::memcpy(blob.data() + hn, rgb.data(), rgb.size());
+        writeAtomic(shmDir + "/diag_cid.ppm", blob.data(), blob.size());
+    };
 
     auto writeDiag = [&](const char *grabSt, uint32_t fw, uint32_t fh, cockpit_vision::PixelFormat fmt,
                          const cockpit_vision::CardBox &card, const cockpit_vision::LaneResult &lane,
@@ -684,6 +699,15 @@ int main(int argc, char **argv) {
         if (lastDiagAt == 0 || afterGrab - lastDiagAt >= 4000) {
             writeDiag("ok", fw, fh, fmt, card, lane, junc.active, curSpec, "");
             lastDiagAt = afterGrab;
+        }
+        if (lane.appName == "amap" && !lane.active) {
+            amapMissStreak++;
+            if (amapMissStreak == 8 && (lastSnapAt == 0 || afterGrab - lastSnapAt >= 300000)) {
+                writeCidSnap(frameBuf.data(), fw, fh, fmt);
+                lastSnapAt = afterGrab;
+            }
+        } else {
+            amapMissStreak = 0;
         }
 
         const int delay = isNativeLaneApp ? 2000

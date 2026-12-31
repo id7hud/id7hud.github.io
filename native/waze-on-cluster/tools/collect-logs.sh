@@ -115,6 +115,9 @@ done
 for f in status.json probe.txt; do
     copy "/run/waze-on-cluster/$f" "run-waze-on-cluster-$f"
 done
+for f in diag.txt lane.spec diag_cid.ppm; do
+    copy "/dev/shm/woc-vision/$f" "woc-vision-$f"
+done
 # the map layouts: patchd's catalogue, and carplay's and aapd's sessions and last switches
 copy "$ROOT/var/opt/waze-on-cluster/layouts" layouts-catalogue.txt
 for f in carplay.session carplay.active aa.session aa.active; do
@@ -122,7 +125,7 @@ for f in carplay.session carplay.active aa.session aa.active; do
 done
 
 if command -v journalctl >/dev/null 2>&1; then
-    for unit in cluster-render waze-on-cluster waze-on-cluster-patchd waze-on-cluster-boot waze-on-cluster-recovery \
+    for unit in cluster-render waze-on-cluster woc-cid-vision waze-on-cluster-patchd waze-on-cluster-boot waze-on-cluster-recovery \
             waze-on-cluster-capture waze-on-cluster-journal waze-on-cluster-journal.timer waze-on-cluster-logs \
             waze-on-cluster-logs-fw waze-on-cluster-aa-boot carplay aapd; do
         journalctl -b -o short-precise --no-pager -u "$unit" 2>/dev/null |

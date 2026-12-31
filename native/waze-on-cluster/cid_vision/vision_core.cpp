@@ -299,28 +299,34 @@ bool tryExtractLaneRoi(const uint8_t *frame, uint32_t fw, uint32_t fh, PixelForm
     const int bgLuma = lumaOf(medR, medG, medB);
     if (bgLumaOut) *bgLumaOut = bgLuma;
 
-    // Support Amap deep navy (<28), Baidu charcoal (<=58), daylight light cards (>=176),
-    // and both dark & daytime light CarPlay Dashboard split-screen cards.
+    // Support Amap deep navy (<28), Baidu charcoal (<=58), Amap blue/green/frosted translucent
+    // dark lane bars (<=135), daylight light cards (>=172), and CarPlay Dashboard split-screen cards.
     const bool isLightCard = dashboard
         ? ((dashPolarityOverride < 0) || (dashPolarityOverride == 0 && bgLuma >= 145))
-        : (bgLuma >= 176);
-    const bool isDarkCard = dashboard ? !isLightCard : (bgLuma <= 62);
-    if (!isDarkCard && !isLightCard) return false;
+        : (bgLuma >= 172);
+    const bool isDarkCard = dashboard ? !isLightCard : (bgLuma <= 135);
+    if (!isDarkCard && !isLightCard) {
+        if (diag) diag->detail = "bg_luma";
+        return false;
+    }
     if (requireCardBgMatch && refCard && refCard->valid) {
-        if (colorDistL1(medR, medG, medB, refCard->bgR, refCard->bgG, refCard->bgB) > 42) return false;
+        if (colorDistL1(medR, medG, medB, refCard->bgR, refCard->bgG, refCard->bgB) > 48) {
+            if (diag) diag->detail = "bg_match";
+            return false;
+        }
     }
     if (isDarkCardOut) *isDarkCardOut = isDarkCard;
 
     int perimMatch = 0;
     for (size_t i = 0; i < br.size(); i++) {
-        if (colorDistL1((uint8_t)br[i], (uint8_t)bg[i], (uint8_t)bb[i], medR, medG, medB) <= 38)
+        if (colorDistL1((uint8_t)br[i], (uint8_t)bg[i], (uint8_t)bb[i], medR, medG, medB) <= 44)
             perimMatch++;
     }
     if (diag) {
         diag->backgroundPct = int(100 * perimMatch / br.size());
         diag->detail = "perimeter";
     }
-    if (!dashboard && (float)perimMatch / br.size() < 0.58f) return false;
+    if (!dashboard && (float)perimMatch / br.size() < 0.46f) return false;
     if (diag) diag->detail = "card_edge";
 
     // 2. Top-down row median check: stop scanning if we cross >=4 consecutive rows outside card
@@ -1129,8 +1135,8 @@ bool checkHeaderRoiWithBg(const uint8_t *frame, uint32_t fw, uint32_t fh, PixelF
     int modalBin = 0;
     for (int i = 1; i < 32; i++) if (lumaHist[i] > lumaHist[modalBin]) modalBin = i;
     const int bgLuma = modalBin * 8 + 4;
-    const bool darkMode = bgLuma <= 76;
-    const bool lightMode = bgLuma >= 176;
+    const bool darkMode = bgLuma <= 145;
+    const bool lightMode = bgLuma >= 172;
     if (!darkMode && !lightMode) return false;
 
     int nearBg = 0, highContrast = 0;
@@ -1154,8 +1160,10 @@ bool checkHeaderRoiWithBg(const uint8_t *frame, uint32_t fw, uint32_t fh, PixelF
     const uint8_t mR = (uint8_t)(sumR / nearBg);
     const uint8_t mG = (uint8_t)(sumG / nearBg);
     const uint8_t mB = (uint8_t)(sumB / nearBg);
-    // Allow luma 63..76 ONLY for Google Maps teal-green headers (so detectNavApp explicitly identifies "google"!)
-    if (bgLuma > 62 && bgLuma < 176 && !isGoogleMapsTeal(mR, mG, mB)) return false;
+    // Allow luma 63..145 for Google Maps teal-green, Amap blue nav cards, and Amap green highway cards.
+    const bool isAmapBlue = ((int)mB >= (int)mR + 28 && mB >= 100);
+    const bool isAmapGreen = ((int)mG >= (int)mR + 18 && mG >= 90 && (int)mG >= (int)mB + 6);
+    if (bgLuma > 62 && bgLuma < 172 && !isGoogleMapsTeal(mR, mG, mB) && !isAmapBlue && !isAmapGreen) return false;
     if (medROut) *medROut = mR;
     if (medGOut) *medGOut = mG;
     if (medBOut) *medBOut = mB;
@@ -1178,25 +1186,37 @@ CardBox detectGuidanceCard(const uint8_t *frame, uint32_t fw, uint32_t fh, Pixel
     CardBox out;
     if (!frame || fw < 320 || fh < 180) return out;
 
-    // Evaluate BOTH LHD and RHD probes (normal top AND UI-shifted y=20%..36% when top CarPlay toolbar pops out).
+    // Evaluate BOTH LHD and RHD probes (including narrow-dock BMW 12.3" x=7%..35% card AND UI-shifted toolbar).
     // Require CarPlay Dock presence on the candidate side so BMW Home screen music tiles are NEVER mistaken for cards!
     struct Probe { int side; RoiPct roi; };
-    const Probe probes[4] = {
+    const Probe probes[6] = {
+        {1, {8.0f, 3.0f, 25.0f, 19.0f}},
         {1, {12.0f, 4.0f, 22.0f, 18.0f}},
-        {1, {12.0f, 20.0f, 22.0f, 12.0f}},
+        {1, {10.0f, 20.0f, 24.0f, 12.0f}},
+        {2, {67.0f, 3.0f, 25.0f, 19.0f}},
         {2, {66.0f, 4.0f, 22.0f, 18.0f}},
-        {2, {66.0f, 20.0f, 22.0f, 12.0f}},
+        {2, {66.0f, 20.0f, 24.0f, 12.0f}},
     };
 
     const bool dockLeft = hasCarplayDock(frame, fw, fh, fmt, 1);
     const bool dockRight = hasCarplayDock(frame, fw, fh, fmt, 2);
 
-    // Dashboard places the guidance/media stack opposite the Dock. The Amap
-    // badge stays at the lower LEFT of the map tile on both steering sides.
+    // Dashboard places the guidance/media stack opposite the Dock (top-right in LHD, top-left in RHD).
+    // Check BOTH badge positions: standard (9.2%, 75.4%) AND narrow-dock BMW 12.3" (7.86%, 79.0%).
     for (int side : {1, 2}) {
         if (!(side == 1 ? dockLeft : dockRight)) continue;
-        const int x = (int)(fw * (side == 1 ? 0.092f : 0.395f));
-        if (!hasBlueMapBadge(frame,fw,fh,fmt,x,(int)(fh*0.754f),fw/50,fh/18)) continue;
+        const int bx1 = (int)(fw * (side == 1 ? 0.092f : 0.395f));
+        const int by1 = (int)(fh * 0.754f);
+        const int bx2 = (int)(fw * (side == 1 ? 0.0786f : 0.380f));
+        const int by2 = (int)(fh * 0.790f);
+        const int bw = std::max(24, (int)(fw / 50));
+        const int bh = std::max(24, (int)(fh / 18));
+        const bool hasDashBadge =
+            hasBlueMapBadge(frame, fw, fh, fmt, bx1, by1, bw, bh) ||
+            hasBlueMapBadge(frame, fw, fh, fmt, bx2, by2, bw, bh) ||
+            hasBlueMapBadge(frame, fw, fh, fmt, bx2, by1, bw, bh) ||
+            hasBlueMapBadge(frame, fw, fh, fmt, bx1, by2, bw, bh);
+        if (!hasDashBadge) continue;
         const int seam = (int)(fw * (side == 1 ? 0.618f : 0.382f));
         int hits = 0, samples = 0, softHits = 0;
         for (int y = fh/10; y < (int)fh*9/10; y += 8) {
@@ -1204,53 +1224,35 @@ CardBox detectGuidanceCard(const uint8_t *frame, uint32_t fw, uint32_t fh, Pixel
             readRgb(frame,fw,fmt,seam-fw/100,y,a,b,c);
             readRgb(frame,fw,fmt,seam+fw/100,y,d,e,f);
             const int dWide = colorDistL1(a,b,c,d,e,f);
-            if (dWide > 50) ++hits;
+            if (dWide > 42) ++hits;
             readRgb(frame,fw,fmt,seam,y,mR,mG,mB);
             uint8_t pR,pG,pB,qR,qG,qB;
             const int offG = std::max(2, (int)(fw / 60));
             readRgb(frame,fw,fmt,std::min((int)fw-1, seam+offG),y,pR,pG,pB);
             readRgb(frame,fw,fmt,std::max(0, seam-offG),y,qR,qG,qB);
-            if (dWide >= 24 || colorDistL1(mR,mG,mB,pR,pG,pB) >= 18 || colorDistL1(mR,mG,mB,qR,qG,qB) >= 18) ++softHits;
+            if (dWide >= 20 || colorDistL1(mR,mG,mB,pR,pG,pB) >= 16 || colorDistL1(mR,mG,mB,qR,qG,qB) >= 16) ++softHits;
             ++samples;
         }
         bool seamOk = (hits * 4 >= samples * 3);
-        if (!seamOk && softHits * 2 >= samples) {
-            // Dual-light Dashboard (daytime light map + daytime light card): confirm BOTH regions are bright
-            // AND the horizontal split gap between top guidance card and bottom media card is present.
-            auto regionMedLuma = [&](int rx0, int ry0, int rx1, int ry1) -> int {
-                std::vector<int> ls;
-                for (int y = ry0; y < ry1; y += 12)
-                    for (int x = rx0; x < rx1; x += 16) {
-                        uint8_t r,g,b; readRgb(frame,fw,fmt,x,y,r,g,b);
-                        ls.push_back(lumaOf(r,g,b));
-                    }
-                if (ls.empty()) return 0;
-                std::sort(ls.begin(), ls.end());
-                return ls[ls.size()/2];
-            };
-            const int mapLum = regionMedLuma(
-                (int)(fw * (side == 1 ? 0.22f : 0.56f)), (int)(fh * 0.25f),
-                (int)(fw * (side == 1 ? 0.52f : 0.86f)), (int)(fh * 0.65f));
+        if (!seamOk && softHits * 3 >= samples) {
+            // Confirm horizontal split gap between top guidance card and bottom media card (both day AND night!).
             const int cardX0 = (int)(fw * (side == 1 ? 0.64f : 0.04f));
             const int cardX1 = (int)(fw * (side == 1 ? 0.96f : 0.36f));
-            const int cardLum = regionMedLuma(cardX0, (int)(fh * 0.12f), cardX1, (int)(fh * 0.44f));
-            if (mapLum >= 170 && cardLum >= 170) {
-                bool horizSeam = false;
-                const int hy0 = std::max(8, (int)(fh * 0.485f));
-                const int hy1 = std::min((int)fh - 8, (int)(fh * 0.525f));
-                for (int y = hy0; y <= hy1; y += 3) {
-                    int hHits = 0, hTot = 0;
-                    for (int x = cardX0 + 16; x < cardX1 - 16; x += 10) {
-                        uint8_t rA,gA,bA,rB,gB,bB;
-                        readRgb(frame,fw,fmt,x,y-6,rA,gA,bA);
-                        readRgb(frame,fw,fmt,x,y+6,rB,gB,bB);
-                        if (colorDistL1(rA,gA,bA,rB,gB,bB) >= 22) ++hHits;
-                        ++hTot;
-                    }
-                    if (hTot >= 12 && hHits * 5 >= hTot * 3) { horizSeam = true; break; }
+            bool horizSeam = false;
+            const int hy0 = std::max(8, (int)(fh * 0.475f));
+            const int hy1 = std::min((int)fh - 8, (int)(fh * 0.535f));
+            for (int y = hy0; y <= hy1; y += 3) {
+                int hHits = 0, hTot = 0;
+                for (int x = cardX0 + 16; x < cardX1 - 16; x += 10) {
+                    uint8_t rA,gA,bA,rB,gB,bB;
+                    readRgb(frame,fw,fmt,x,y-6,rA,gA,bA);
+                    readRgb(frame,fw,fmt,x,y+6,rB,gB,bB);
+                    if (colorDistL1(rA,gA,bA,rB,gB,bB) >= 18) ++hHits;
+                    ++hTot;
                 }
-                seamOk = horizSeam;
+                if (hTot >= 12 && hHits * 5 >= hTot * 3) { horizSeam = true; break; }
             }
+            seamOk = horizSeam;
         }
         if (!seamOk) continue;
         out.dashboard = out.valid = true;
@@ -1263,7 +1265,7 @@ CardBox detectGuidanceCard(const uint8_t *frame, uint32_t fw, uint32_t fh, Pixel
     }
 
     float bestScore = -1.0f;
-    for (int i = 0; i < 4; i++) {
+    for (int i = 0; i < 6; i++) {
         if (probes[i].side == 1 && !dockLeft) continue;
         if (probes[i].side == 2 && !dockRight) continue;
         uint8_t bgR = 0, bgG = 0, bgB = 0;
@@ -1922,11 +1924,12 @@ bool extractLaneCutout(const uint8_t *frame, uint32_t fw, uint32_t fh, PixelForm
     bool isDark = true;
 
     auto acceptLane = [&](const RoiPct &roi, const char *tag, bool matchCardBg = false,
-                          int dashPol = 0, int *bgLumaOut = nullptr) -> bool {
+                          int dashPol = 0, int *bgLumaOut = nullptr, bool forceDash = false) -> bool {
         if (roi.w < 6.0f || roi.h < 4.0f || roi.y >= 96.0f) return false;
+        const bool isDash = forceDash || (card && card->dashboard);
         const bool strictCardBottom = (std::string(tag) == "laneCardBottom" || std::string(tag) == "laneCardBottom_rhd");
         LaneColumns columns;
-        if (tryExtractLaneRoi(frame, fw, fh, fmt, roi, &out->img, &isDark, &out->box, card, matchCardBg, card && card->dashboard, &columns, card && card->dashboard ? out : nullptr, dashPol, bgLumaOut)) {
+        if (tryExtractLaneRoi(frame, fw, fh, fmt, roi, &out->img, &isDark, &out->box, card, matchCardBg, isDash, &columns, out, dashPol, bgLumaOut)) {
             out->detail = "classify";
             out->lanes = classifyLaneSpans(out->img, true);
             if (out->lanes.empty()) return false;
@@ -1989,12 +1992,12 @@ bool extractLaneCutout(const uint8_t *frame, uint32_t fw, uint32_t fh, PixelForm
         // Stay inside the tile. Never widen the search into the lyrics row.
         const auto reason = out->detail;
         const int match = out->backgroundPct;
-        for (int offset : {-8,8,-16}) {
+        for (int offset : {-8, 8, -16, 16, -24, 24}) {
             RoiPct probe = base;
             probe.y += offset / 7.2f;
-            if (probe.y < 32 || probe.y + probe.h > 50) continue;
-            if (acceptLane(probe,tag)) {
-                if (!out->lanes.empty() && out->box.h >= 6.0f) {
+            if (probe.y < 26 || probe.y + probe.h > 50.5f) continue;
+            if (acceptLane(probe, tag)) {
+                if (!out->lanes.empty() && out->box.h >= 5.5f) {
                     out->searchOffset = int(std::lround(offset*int(fh)/720.0));
                     return true;
                 }
@@ -2003,8 +2006,8 @@ bool extractLaneCutout(const uint8_t *frame, uint32_t fw, uint32_t fh, PixelForm
                 out->lanes.clear();
             }
         }
-        // Bounded opposite-polarity retry ONLY for borderline translucent mid-tone cards (125..165).
-        if (baseBgLuma >= 125 && baseBgLuma <= 165) {
+        // Bounded opposite-polarity retry for translucent mid-tone cards (95..175).
+        if (baseBgLuma >= 95 && baseBgLuma <= 175) {
             const int altPol = (baseBgLuma >= 145) ? 1 : -1;
             if (acceptLane(base, tag, false, altPol)) return true;
         }
@@ -2063,24 +2066,42 @@ bool extractLaneCutout(const uint8_t *frame, uint32_t fw, uint32_t fh, PixelForm
             RoiPct innerBot{card->pct.x + 2.0f, innerTop, std::max(12.0f, card->pct.w - 4.0f), safeBot - innerTop};
             if (acceptLane(innerBot, rhd ? "laneCardBottom_rhd" : "laneCardBottom", false)) return true;
         }
-        if (botPct + 0.5f < 94.0f) {
-            RoiPct subCard{card->pct.x + 2.0f, botPct + 0.5f, std::max(12.0f, card->pct.w - 4.0f), std::min(11.5f, 96.0f - (botPct + 0.5f))};
+        if (botPct + 0.3f < 94.0f) {
+            RoiPct subCard{card->pct.x + 1.5f, botPct + 0.3f, std::max(12.0f, card->pct.w - 3.0f), std::min(13.5f, 96.0f - (botPct + 0.3f))};
             if (acceptLane(subCard, rhd ? "laneSubCard_rhd" : "laneSubCard", true)) return true;
+            /* Amap's translucent frosted-glass lane strip sits directly beneath the
+             * solid dark turn header (often across a horizontal divider line), so its
+             * background differs from refCard->bg — retry without strict bg matching. */
+            if (acceptLane(subCard, rhd ? "laneSubCardGlass_rhd" : "laneSubCardGlass", false)) return true;
+            if (botPct >= 18.0f && botPct <= 40.0f) {
+                RoiPct subOverlap{card->pct.x + 1.5f, botPct - 1.5f, std::max(12.0f, card->pct.w - 3.0f), std::min(14.0f, 96.0f - (botPct - 1.5f))};
+                if (acceptLane(subOverlap, rhd ? "laneSubOverlap_rhd" : "laneSubOverlap", false)) return true;
+            }
         }
     }
 
-    // 3. Fallback to configured ROIs (supports manual Web calibration overrides)
+    // 3. Fallback to configured ROIs (including narrow-dock BMW 12.3" x=7%..36% AND top-right Dashboard!)
     if (side != 0) {
-        // Narrow inset avoids the rounded lower corners and adjacent map.
-        if (card && card->valid && card->pct.y < 10.0f &&
-            acceptLane(adj(RoiPct{10.5f,32.8f,29.0f,9.0f}), rhd ? "laneUpper_rhd" : "laneUpper", true)) return true;
+        if (card && card->valid && card->pct.y < 10.0f) {
+            if (acceptLane(adj(RoiPct{7.2f, 25.0f, 28.5f, 14.0f}), rhd ? "laneAmapDirect_rhd" : "laneAmapDirect", false)) return true;
+            if (acceptLane(adj(RoiPct{10.5f, 32.8f, 29.0f, 9.0f}), rhd ? "laneUpper_rhd" : "laneUpper", true)) return true;
+        }
         if (acceptLane(adj(cfg.laneUpper), rhd ? "laneUpper_rhd" : "laneUpper", true)) return true;
-        // Respect explicit custom crops, but expand the old default past the arrow stems.
+        if (acceptLane(adj(RoiPct{7.2f, 31.0f, 29.0f, 12.0f}), rhd ? "laneUpperWide_rhd" : "laneUpperWide", false)) return true;
         RoiPct shifted = cfg.laneUpperShifted;
         if (shifted.y == 45 && shifted.h == 10.8f) shifted.y = 49.7f;
         if (acceptLane(adj(shifted), rhd ? "laneUpperShifted_rhd" : "laneUpperShifted", true)) return true;
-        if (acceptLane(adj(cfg.laneLower), rhd ? "laneLower_rhd" : "laneLower", true)) return true;
+        if (acceptLane(adj(cfg.laneLower), rhd ? "laneLower_rhd" : "laneLower", false)) return true;
         if (acceptLane(adj(cfg.laneLowerMid), rhd ? "laneLowerMid_rhd" : "laneLowerMid", true)) return true;
+    } else if (out->appName == "amap") {
+        /* Amap confirmed on screen via blue badge even when card header missed
+         * (e.g. frosted glass / blue / green card or split-screen Dashboard):
+         * probe LHD top-left card bottom AND LHD top-right Dashboard card bottom. */
+        if (acceptLane(RoiPct{7.2f, 25.0f, 29.0f, 14.0f}, "laneAmapFallbackTop", false)) return true;
+        if (acceptLane(RoiPct{7.2f, 32.0f, 29.0f, 12.0f}, "laneAmapFallbackMid", false)) return true;
+        if (acceptLane(RoiPct{63.5f, 35.5f, 34.5f, 13.5f}, "laneAmapDashTopRight", false, 0, nullptr, true)) return true;
+        if (acceptLane(RoiPct{63.5f, 29.5f, 34.5f, 13.5f}, "laneAmapDashTopRightHi", false, 0, nullptr, true)) return true;
+        if (acceptLane(RoiPct{7.2f, 82.0f, 29.5f, 14.0f}, "laneAmapFallbackBot", false)) return true;
     }
     return false;
 }

@@ -2,7 +2,7 @@
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
-<title>基于iDrive-Apps开源版修改 · 全功能模拟器 (v0.22.36 / Studio v0.12.47)</title>
+<title>基于iDrive-Apps开源版修改 · 全功能模拟器 (v0.22.37 / Studio v0.12.48)</title>
 <style>
   :root {
     --bg: #040810;
@@ -99,7 +99,7 @@
 <div class="topbar">
   <div class="title">
     <span>基于iDrive-Apps开源版修改 · 小白学摄影：370276346</span>
-    <span class="badge">waze-on-cluster 0.22.36 · Studio 0.12.47</span>
+    <span class="badge">waze-on-cluster 0.22.37 · Studio 0.12.48</span>
   </div>
   <div class="controls">
     <select id="sceneSel" title="选择测试地图场景">
@@ -822,8 +822,12 @@ function renderHud() {
     return;
   }
   if (b.hud_nav_only === 1 && !s.navActive && b.hud_preview !== 1) {
-    document.getElementById('hudPill').textContent = '仪表+导航HUD · 等待导航开始（当前仅投仪表）';
-    document.getElementById('filterStat').textContent = '空闲巡航（仪表正常显示，已释放原厂 HUD）';
+    document.getElementById('hudPill').textContent = b.cluster
+      ? '仪表+导航HUD · 等待导航开始（当前仅投仪表）'
+      : '仅导航HUD · 等待导航开始（平时不显示）';
+    document.getElementById('filterStat').textContent = b.cluster
+      ? '空闲巡航（仪表正常显示，已释放原厂 HUD）'
+      : '空闲巡航（平时不投屏，开启导航自动投屏 HUD）';
     return;
   }
 
@@ -1141,7 +1145,7 @@ function renderKombi() {
   ctx.fillText('x1000 rpm · D4', W - 30, H - 38);
   ctx.textAlign = 'left';
 
-  const shownLbl = (b.cluster && b.hud) ? '仪表+HUD' : b.cluster ? '仅仪表' : b.hud ? '仅HUD' : '关闭';
+  const shownLbl = (b.cluster && b.hud) ? (b.hud_nav_only ? '仪表+导航HUD' : '仪表+HUD') : b.cluster ? '仅仪表' : b.hud ? '仅导航HUD' : '关闭';
   const tcLbl = b.carplay_card ? '手机自带' : b.turn_card;
   document.getElementById('clusterPill').textContent = b.cluster ? '仪表投屏运行中' : '仪表原厂界面';
   document.getElementById('kombiInfo').textContent =
@@ -1186,11 +1190,11 @@ function renderRhmiFallback() {
   const b = STATE.backend;
   const mainEl = document.getElementById('rhmiMainRows');
   const subEl = document.getElementById('rhmiSubRows');
-  const shown = (b.cluster && b.hud) ? (b.hud_nav_only ? 'hud_nav' : 'both') : b.cluster ? 'cluster' : (b.hud ? (b.hud_nav_only ? 'hud_nav' : 'hud') : 'off');
+  const shown = (b.cluster && b.hud) ? (b.hud_nav_only ? 'hud_nav' : 'both') : b.cluster ? 'cluster' : (b.hud ? 'hud' : 'off');
   mainEl.innerHTML = `
     <div class="rhmi-row"><span>显示位置</span><select onchange="rhmiAct({type:'showOn',value:this.value})">
       <option value="cluster" ${shown==='cluster'?'selected':''}>仅仪表</option>
-      <option value="hud" ${shown==='hud'?'selected':''}>仅 HUD</option>
+      <option value="hud" ${shown==='hud'?'selected':''}>仅导航HUD（平时不显示，导航仅投HUD）</option>
       <option value="hud_nav" ${shown==='hud_nav'?'selected':''}>仪表+导航HUD（平时仪表，导航双屏）</option>
       <option value="both" ${shown==='both'?'selected':''}>仪表与 HUD</option>
       <option value="off" ${shown==='off'?'selected':''}>关闭</option>
@@ -1244,7 +1248,7 @@ function renderIpcLog() {
   ).join('') || '<div class="ipc-row" style="color:#58708c">点击中控屏任意按钮或拖动滑块，此处实时显示发往 waze-on-cluster / patchd 的控制报文…</div>';
 }
 
-const PAGE_SIM_VERSION = '0.22.36';
+const PAGE_SIM_VERSION = '0.22.37';
 function applyState(st) {
   if (st && st.simVersion && st.simVersion !== PAGE_SIM_VERSION) {
     location.reload();

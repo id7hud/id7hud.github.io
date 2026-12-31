@@ -433,12 +433,12 @@ class StudioUi {
                 {
                     id: 'show_on', type: 'pills',
                     label: this._tr('Display Target', '投屏显示位置'),
-                    sub: this._tr('Cluster, HUD, or Cluster + HUD while navigating', '选“仪表+导航HUD”：平时仅投仪表，开启导航时同时投仪表与HUD'),
+                    sub: this._tr('Nav HUD: HUD only when navigating; Cluster+Nav: cluster always, HUD when navigating', '仅导航HUD：平时不显示，导航时仅投HUD；仪表+导航HUD：平时投仪表，导航双屏'),
                     enabled: c.canChooseShownOn(),
                     value: c.shownOn(),
                     options: [
                         { v: 'cluster', l: this._tr('Cluster', '仅仪表') },
-                        { v: 'hud', l: this._tr('HUD', '仅 HUD') },
+                        { v: 'hud', l: this._tr('Nav HUD', '仅导航HUD') },
                         { v: 'hud_nav', l: this._tr('Cluster+Nav', '仪表+导航HUD') },
                         { v: 'both', l: this._tr('Both', '仪表+HUD') },
                         { v: 'off', l: this._tr('Off', '关闭') },
@@ -1019,7 +1019,7 @@ class StudioUi {
         // Brand header + live connection badge
         txt(this._tr('iDrive-Apps HUD Mod', '基于iDrive-Apps开源版修改'), 18, 16, 20, C.ink, { font: 'bold' });
         txt('小白学摄影：370276346', 18, 43, 15, C.aqua, { font: 'label' });
-        txt('版本 v0.12.47 · woc 0.22.36', 18, 64, 14, C.muted, { font: 'label' });
+        txt('版本 v0.12.48 · woc 0.22.37', 18, 64, 14, C.muted, { font: 'label' });
 
         const linked = this._control.connectedRender();
         const badgeCol = linked ? C.green : (this._control.render.link === 'down' ? C.amber : C.red);
