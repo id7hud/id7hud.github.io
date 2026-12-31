@@ -306,10 +306,11 @@ void AtlasScaler::scale(const uint8_t *src, std::vector<uint8_t> *dst)
             hud_filter_frame(d, (int)dw_, (int)dh_, filter_, filter_scratch_, &filter_bg_, &filter_day_, false);
         if (filtered)
             hud_filter_post_hud(d, (int)dw_, (int)dh_, filter_);
-        /* Light 1-bit level rounding (step of 2) keeps silky-smooth AA edges
-         * while letting cluster-render skip 1-level H.264 noise dirty tiles. */
+        /* Level rounding (2 bits = step 4 when configured) keeps smooth HUD
+         * gradients while letting cluster-render skip H.264 noise dirty tiles
+         * and freeing KOMBI RAMSES upload budget for the cluster map. */
         if (bits_ > 0)
-            crk::round_levels(d, d, dst->size(), 1);
+            crk::round_levels(d, d, dst->size(), bits_ >= 2 ? 2 : 1);
         rounded = true;
     } else {
         rounded = black_bg_ && key_background(d, round_lut);

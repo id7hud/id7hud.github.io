@@ -506,14 +506,15 @@ int main(int argc, char **argv) {
     auto writeDiag = [&](const char *grabSt, uint32_t fw, uint32_t fh, cockpit_vision::PixelFormat fmt,
                          const cockpit_vision::CardBox &card, const cockpit_vision::LaneResult &lane,
                          bool juncAct, const std::string &spec, const std::string &errStr) {
-        char dline[320];
+        char dline[360];
         const int n = std::snprintf(
             dline, sizeof(dline),
-            "grab=%s(%ux%u %s) frames=%llu card=%d(side=%d dark=%d dash=%d) app=%s junc=%d lane=%d spec=\"%s\" detail=%s err=%s\n",
+            "grab=%s(%ux%u %s) frames=%llu card=%d(side=%d dark=%d dash=%d box=%.0f,%.0f,%.0f,%.0f) app=%s junc=%d lane=%d spec=\"%s\" detail=%s err=%s\n",
             grabSt, (unsigned)fw, (unsigned)fh,
             fmt == cockpit_vision::PixelFormat::RGB24 ? "rgb24" : "bgra32",
             (unsigned long long)framesRead,
             card.valid ? 1 : 0, card.side, card.isDark ? 1 : 0, card.dashboard ? 1 : 0,
+            card.pct.x, card.pct.y, card.pct.w, card.pct.h,
             lane.appName.empty() ? "unknown" : lane.appName.c_str(),
             juncAct ? 1 : 0, lane.active ? 1 : 0, spec.c_str(),
             (lane.detail && lane.detail[0]) ? lane.detail : "-",
@@ -652,8 +653,9 @@ int main(int argc, char **argv) {
         else if (++missingCards == 3)
             pipeline.reset();
 
+        const bool isNativeLaneApp = (lane.appName == "baidu" || lane.appName == "google");
         std::string curSpec;
-        if (lane.active) {
+        if (lane.active && !isNativeLaneApp) {
             bool hasUnclassified = false;
             curSpec = buildLaneSpec(lane.lanes, &hasUnclassified);
             if (!lastLaneActive || lane.img.hash != lastLaneHash || curSpec != lastSpec) {
@@ -684,7 +686,8 @@ int main(int argc, char **argv) {
             lastDiagAt = afterGrab;
         }
 
-        const int delay = (bridging || pipeline.needsConfirmation()) ? 180
+        const int delay = isNativeLaneApp ? 2000
+                          : (bridging || pipeline.needsConfirmation()) ? 180
                           : (lastCardValid ? kGrabChangingMs : kGrabNoCardMs);
         nextGrabAt = afterGrab + delay;
     }

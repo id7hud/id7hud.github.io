@@ -962,6 +962,8 @@ int serve(Config cfg)
     GuidanceLink guidance;
     guidance.set_hook_socket(cfg.str("guidance_socket"));
     CidVisionClient cid_vision;
+    bool seen_native_lanes = false;
+    int64_t nav_stopped_ms = -1;
     bool guided = false, guidance_tried = cfg.num("guidance") != 1;
     if (guidance_tried)
         log_info("guidance: off; the turn card shows the app's example only, and the map stays over BMW's route");
@@ -1056,7 +1058,21 @@ int serve(Config cfg)
         server.tick(now, guided && guidance.guiding() == 1);
         feed.set_bmw_route(guided && guidance.bmw_route());
         feed.set_nav_guiding(guiding_now, now);
-        const bool want_vision = !id8 && guiding_now && feed.hud_enabled_on() &&
+        if (!guiding_now || (!id8 && alt_state != AltScreen::Connected)) {
+            if (nav_stopped_ms < 0)
+                nav_stopped_ms = now;
+            if (seen_native_lanes && now - nav_stopped_ms >= 3000) {
+                seen_native_lanes = false;
+                log_info("guidance: native lane lock reset (ready for next navigation app)");
+            }
+        } else {
+            nav_stopped_ms = -1;
+            if (!feed.maneuver().lanes.empty() && !seen_native_lanes) {
+                seen_native_lanes = true;
+                log_info("guidance: native CarPlay/SOMEIP lanes active; CID vision kept dormant for this navigation");
+            }
+        }
+        const bool want_vision = !id8 && guiding_now && !seen_native_lanes && feed.hud_enabled_on() &&
                                  feed.hud_show_lanes_on() && feed.maneuver().lanes.empty();
         const std::string turn_key = std::to_string((int)feed.maneuver().kind) + "|" + feed.maneuver().road;
         cid_vision.tick(now, want_vision, turn_key, &feed);
@@ -1198,11 +1214,15 @@ int serve(Config cfg)
                 log_info("waze: %s", FrameTiming::describe(tm).c_str());
             }
             producer.track_keyframe_wait(now);
-            /* While the picture is lost on CarPlay's cluster stream, ask
-             * carplay to request a keyframe from the phone (keyframe_ask.h). */
+            /* While the picture is lost on CarPlay's cluster stream — or when
+             * a CarPlay navigation app (such as Baidu Maps) stops pushing
+             * alternate-screen frames for >= 10 s while navigation stays active
+             * — ask carplay to request a keyframe / ShowUI wakeup (keyframe_ask.h). */
+            const bool stream_stalled = guiding_now && !id8 && alt_state == AltScreen::Connected &&
+                                        producer.last_frame_ms() >= 0 && (now - producer.last_frame_ms() >= 10000);
             std::string ask_line;
             const KeyframeAsk::Ask ask = keyframe_ask.sample(
-                now, producer.stream_lost() || producer.keyframe_stall_ms(now) >= StreamHealth::kLostMs,
+                now, producer.stream_lost() || producer.keyframe_stall_ms(now) >= StreamHealth::kLostMs || stream_stalled,
                 !id8 && alt_state == AltScreen::Connected, producer.last_frame_ms(), &ask_line);
             if (!ask_line.empty())
                 log_info("%s", ask_line.c_str());

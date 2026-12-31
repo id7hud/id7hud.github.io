@@ -35,6 +35,42 @@ struct HudFilter {
 
 inline int hud_limit(int x, int hi = 255) { return x < 0 ? 0 : (x > hi ? hi : x); }
 
+/* Exact rounded division by 255 for 0 <= x <= 65025 without 32-bit idiv. */
+inline int hud_div255(int x)
+{
+    const int t = x + 128;
+    return (t + (t >> 8)) >> 8;
+}
+
+/* Precomputed smoothstep LUT [0..255] -> [0..255] and 1/span reciprocals [1..64]
+ * to eliminate expensive non-pipelined 32-bit idiv stalls on MGU Atom CPUs. */
+inline const uint8_t *hud_smooth_lut()
+{
+    static const struct Table {
+        uint8_t v[256];
+        Table()
+        {
+            for (int t = 0; t < 256; t++)
+                v[t] = (uint8_t)((t * t * (765 - (t << 1)) + 32512) / (255 * 255));
+        }
+    } tbl;
+    return tbl.v;
+}
+
+inline const uint16_t *hud_inv_span()
+{
+    static const struct Table {
+        uint16_t v[65];
+        Table()
+        {
+            v[0] = 0;
+            for (int s = 1; s <= 64; s++)
+                v[s] = (uint16_t)((255 * 256 + s / 2) / s);
+        }
+    } tbl;
+    return tbl.v;
+}
+
 /* Smoothstep translucent optical feather (0 at edge -> 255 at/past span). */
 inline int hud_smooth_fade(int dist, int span)
 {
@@ -43,7 +79,7 @@ inline int hud_smooth_fade(int dist, int span)
     if (dist <= 0)
         return 0;
     const int t = dist * 255 / span;
-    return (t * t * (765 - (t << 1))) / (255 * 255);
+    return hud_smooth_lut()[t > 255 ? 255 : t];
 }
 
 /* Smooth integer ramp: 0 at/below lo, 255 at/above hi. */
@@ -53,7 +89,12 @@ inline int hud_ramp(int v, int lo, int hi)
         return 0;
     if (v >= hi)
         return 255;
-    return (v - lo) * 255 / (hi - lo);
+    const int span = hi - lo;
+    if (span <= 64) {
+        const int t = ((v - lo) * (int)hud_inv_span()[span]) >> 8;
+        return t > 255 ? 255 : t;
+    }
+    return (v - lo) * 255 / span;
 }
 
 /* Smoothstep integer ramp: S-curve 0..255 eliminating slope corners on diagonal edges. */
@@ -63,8 +104,9 @@ inline int hud_smooth_ramp(int v, int lo, int hi)
         return 0;
     if (v >= hi)
         return 255;
-    const int t = (v - lo) * 255 / (hi - lo);
-    return (t * t * (765 - (t << 1))) / (255 * 255);
+    const int span = hi - lo;
+    const int t = (span <= 64) ? (((v - lo) * (int)hud_inv_span()[span]) >> 8) : ((v - lo) * 255 / span);
+    return hud_smooth_lut()[t > 255 ? 255 : t];
 }
 
 /* Day/night HUD map background removal on an in-place 4:2:0 atlas (Y w x h,
@@ -218,13 +260,25 @@ inline bool hud_filter_frame(uint8_t *d, int w, int h, const HudFilter &f, std::
 
     const bool do_ribbon = (w >= 64 && h >= 32);
     const int cut_shift = (f.cut - 233) / 2; /* continuous sensitivity adjustment from user slider */
+    const int fade256 = (f.fade * 256 + 50) / 100;
+    const int detail256 = (f.detail * 256 + 50) / 100;
+    const int green256 = (f.green * 256 + 50) / 100;
+    const int warm256 = (f.warm * 256 + 50) / 100;
+    uint8_t edge_x[4096];
+    if (apply_edges) {
+        for (int x = 0; x < w; x++) {
+            const int lf = hud_smooth_fade(x, f.left);
+            const int rf = hud_smooth_fade(w - 1 - x, f.right);
+            edge_x[x] = (uint8_t)hud_div255(lf * rf);
+        }
+    }
     int kept = 0;
     int sig_count = 0;
 
     for (int y = 0; y < h; y++) {
         const int top_f = apply_edges ? hud_smooth_fade(y, f.top) : 255;
         const int bot_f = apply_edges ? hud_smooth_fade(h - 1 - y, f.bottom) : 255;
-        const int vert_f = (top_f * bot_f + 127) / 255;
+        const int vert_f = hud_div255(top_f * bot_f);
         const int row_i = y * w;
         const uint8_t *rgb_p = rgb_buf + (size_t)row_i * 3;
 
@@ -239,6 +293,15 @@ inline bool hud_filter_frame(uint8_t *d, int w, int h, const HudFilter &f, std::
             const int l = d[i];
             const int r = rgb_p[0], g = rgb_p[1], b = rgb_p[2];
             const int hi = std::max(r, std::max(g, b)), lo = std::min(r, std::min(g, b)), sat = hi - lo;
+
+            /* Fast-path dark neutral night-map background (skips ~70% of night pixels in 2 checks). */
+            if (!day && sat < 36 && l < night_cut - 20) {
+                const int mask = 255 - ((255 * fade256) >> 8);
+                mask_buf[i] = apply_edges ? (uint8_t)hud_div255(mask * hud_div255(vert_f * edge_x[x])) : (uint8_t)mask;
+                if (mask_buf[i] > 95)
+                    ++kept;
+                continue;
+            }
 
             /* 1. White / bright road markings, zebra crossings, gantries & floating white pills. */
             int keep_white = 0;
@@ -267,7 +330,7 @@ inline bool hud_filter_frame(uint8_t *d, int w, int h, const HudFilter &f, std::
                 }
                 const int neutral = hud_smooth_ramp(96 - sat, 0, 38);
                 if (!day) {
-                    const int detail_boost = (l >= bg + 36) ? (ridge * f.detail / 100) : 0;
+                    const int detail_boost = (l >= bg + 36) ? ((ridge * detail256) >> 8) : 0;
                     const int line = hud_smooth_ramp(l + detail_boost, night_cut - 18, night_cut + 26);
                     keep_white = (line * neutral) >> 8;
                 } else {
@@ -314,7 +377,7 @@ inline bool hud_filter_frame(uint8_t *d, int w, int h, const HudFilter &f, std::
                     const int base_l = l - ridge;
                     if (f.detail > 0 && ridge >= 11 && l >= std::max(165, f.cut - 60) &&
                         (l >= bg + 6 || base_l < bg - 32)) {
-                        const int r_keep = hud_smooth_ramp(ridge, 11, 34) * f.detail / 100;
+                        const int r_keep = (hud_smooth_ramp(ridge, 11, 34) * detail256) >> 8;
                         line = std::max(line, r_keep);
                     }
                     keep_white = (line * neutral) >> 8;
@@ -325,62 +388,62 @@ inline bool hud_filter_frame(uint8_t *d, int w, int h, const HudFilter &f, std::
             int keep_green = 0;
             const int g_diff = g - r;
             if (f.green > 0 && g_diff > 16 && g >= 82 && sat > 42 && g - b > -22) {
-                const int purity = g_diff * 255 / std::max(1, g);
+                const int purity = g_diff * 255 / g;
                 const int rg_s = std::min(hud_smooth_ramp(g_diff, 16, 52), hud_smooth_ramp(sat, 42, 84));
                 const int pg_s = std::min(hud_smooth_ramp(purity, 70, 120), hud_smooth_ramp(g, 82, 124));
                 const int gb_s = hud_smooth_ramp(g - b, -22, 10);
-                keep_green = (std::min(rg_s, pg_s) * gb_s / 255) * f.green / 100;
+                keep_green = (hud_div255(std::min(rg_s, pg_s) * gb_s) * green256) >> 8;
             }
 
             /* 3. Red / orange / yellow traffic bars, turn ribbons & warm countdown badges. */
             int keep_warm = 0;
             const int w_diff = r - b;
             if (f.warm > 0 && w_diff > 28 && r >= 92 && sat > 46 && r - g > -28) {
-                const int purity = w_diff * 255 / std::max(1, r);
+                const int purity = w_diff * 255 / r;
                 const int rw_s = std::min(hud_smooth_ramp(w_diff, 28, 70), hud_smooth_ramp(sat, 46, 88));
                 const int pw_s = std::min(hud_smooth_ramp(purity, 78, 126), hud_smooth_ramp(r, 92, 136));
                 const int rg_s = hud_smooth_ramp(r - g, -28, 6);
-                keep_warm = (std::min(rw_s, pw_s) * rg_s / 255) * f.warm / 100;
+                keep_warm = (hud_div255(std::min(rw_s, pw_s) * rg_s) * warm256) >> 8;
             }
 
             /* 4. Blue ego arrow / guidance indicator. */
             int keep_blue = 0;
             const int b_diff = b - r;
             if (b_diff > 50 && b >= 132 && sat > 68 && b - g > -6) {
-                const int purity = b_diff * 255 / std::max(1, b);
+                const int purity = b_diff * 255 / b;
                 const int rb_s = std::min(hud_smooth_ramp(b_diff, 50, 96), hud_smooth_ramp(sat, 68, 112));
                 const int pb_s = std::min(hud_smooth_ramp(purity, 104, 150), hud_smooth_ramp(b, 132, 172));
                 const int bg_s = hud_smooth_ramp(b - g, -6, 22);
-                keep_blue = std::min(rb_s, pb_s) * bg_s / 255;
+                keep_blue = hud_div255(std::min(rb_s, pb_s) * bg_s);
             }
 
             /* 5. Compact traffic-light & speed/emergency badge detector. */
             int keep_signal = 0;
-            if (do_ribbon) {
+            if (do_ribbon && sat >= 40) {
                 const int r_diff = r - std::max(g, b);
-                if (f.warm > 0 && r_diff > 22 && r >= 80 && sat >= 40) {
-                    const int cand = std::min(hud_smooth_ramp(r_diff, 22, 62), hud_smooth_ramp(r, 80, 130)) * f.warm / 100;
+                if (f.warm > 0 && r_diff > 22 && r >= 80) {
+                    const int cand = (std::min(hud_smooth_ramp(r_diff, 22, 62), hud_smooth_ramp(r, 80, 130)) * warm256) >> 8;
                     if (cand > 12) {
                         const int cpeak = span_peak(x, y, r_diff, sig_span, sig_dspan, sig_red);
                         if (cpeak >= 14)
-                            keep_signal = std::max(keep_signal, cand * hud_smooth_ramp(cpeak, 12, 34) / 255);
+                            keep_signal = std::max(keep_signal, hud_div255(cand * hud_smooth_ramp(cpeak, 12, 34)));
                     }
                 }
                 const int y_diff = std::min(r, g) - b;
                 if (f.warm > 0 && y_diff > 48 && r >= 140 && g >= 104 && std::abs(r - g) <= 72) {
-                    const int cand = std::min(hud_smooth_ramp(y_diff, 48, 98), hud_smooth_ramp(r, 140, 188)) * f.warm / 100;
+                    const int cand = (std::min(hud_smooth_ramp(y_diff, 48, 98), hud_smooth_ramp(r, 140, 188)) * warm256) >> 8;
                     if (cand > 12) {
                         const int cpeak = span_peak(x, y, y_diff, sig_span, sig_dspan, sig_yel);
                         if (cpeak >= 20)
-                            keep_signal = std::max(keep_signal, cand * hud_smooth_ramp(cpeak, 18, 42) / 255);
+                            keep_signal = std::max(keep_signal, hud_div255(cand * hud_smooth_ramp(cpeak, 18, 42)));
                     }
                 }
                 if (f.green > 0 && g_diff > 32 && g >= 90 && (g - b) >= -18 && sat >= 50) {
-                    const int cand = std::min(hud_smooth_ramp(g_diff, 32, 74), hud_smooth_ramp(g, 90, 136)) * f.green / 100;
+                    const int cand = (std::min(hud_smooth_ramp(g_diff, 32, 74), hud_smooth_ramp(g, 90, 136)) * green256) >> 8;
                     if (cand > 12) {
                         const int cpeak = span_peak(x, y, g_diff, sig_span, sig_dspan, sig_green);
                         if (cpeak >= 20)
-                            keep_signal = std::max(keep_signal, cand * hud_smooth_ramp(cpeak, 18, 42) / 255);
+                            keep_signal = std::max(keep_signal, hud_div255(cand * hud_smooth_ramp(cpeak, 18, 42)));
                     }
                 }
             }
@@ -396,35 +459,33 @@ inline bool hud_filter_frame(uint8_t *d, int w, int h, const HudFilter &f, std::
                 if (keep_blue > 0) {
                     const int peak = span_peak(x, y, b_diff, span, dspan, sig_blue);
                     if (peak < 26)
-                        keep_blue = keep_blue * hud_smooth_ramp(peak, 6, 26) / 255;
+                        keep_blue = hud_div255(keep_blue * hud_smooth_ramp(peak, 6, 26));
                 }
                 if (keep_green > 0 && keep_signal < keep_green) {
                     const int peak = span_peak(x, y, g_diff, span, dspan, sig_green);
                     if (peak < 22)
-                        keep_green = keep_green * hud_smooth_ramp(peak, 5, 22) / 255;
+                        keep_green = hud_div255(keep_green * hud_smooth_ramp(peak, 5, 22));
                 }
                 if (keep_warm > 0 && keep_signal < keep_warm) {
                     const int peak = span_peak(x, y, w_diff, span, dspan, sig_warm);
                     if (peak < 22)
-                        keep_warm = keep_warm * hud_smooth_ramp(peak, 5, 22) / 255;
+                        keep_warm = hud_div255(keep_warm * hud_smooth_ramp(peak, 5, 22));
                 }
                 if (keep_white > 0 && ridge < 10 && f.cut >= 180) {
                     const int peak = span_peak(x, y, l, span, dspan, sig_luma);
                     const int p_lo = day ? 10 : 5;
                     const int p_hi = day ? 26 : 16;
                     if (peak < p_hi)
-                        keep_white = keep_white * hud_smooth_ramp(peak + ridge, p_lo, p_hi) / 255;
+                        keep_white = hud_div255(keep_white * hud_smooth_ramp(peak + ridge, p_lo, p_hi));
                 }
             }
 
             const int keep = std::max(std::max(keep_white, keep_green),
                                       std::max(std::max(keep_warm, keep_blue), keep_signal));
-            const int mask = 255 - (255 - keep) * f.fade / 100;
+            const int mask = 255 - (((255 - keep) * fade256) >> 8);
             if (apply_edges) {
-                const int left_f = hud_smooth_fade(x, f.left);
-                const int right_f = hud_smooth_fade(w - 1 - x, f.right);
-                const int edge_f = (((vert_f * left_f + 127) / 255) * right_f + 127) / 255;
-                mask_buf[i] = (uint8_t)(mask * edge_f / 255);
+                const int edge_f = hud_div255(vert_f * edge_x[x]);
+                mask_buf[i] = (uint8_t)hud_div255(mask * edge_f);
             } else {
                 mask_buf[i] = (uint8_t)mask;
             }
@@ -549,6 +610,7 @@ inline bool hud_filter_frame(uint8_t *d, int w, int h, const HudFilter &f, std::
 
     /* Premultiplied YUV 4:2:0 composition (strict Y=0, U=128, V=128 background). */
     const int gain_pct = apply_edges ? f.gain : 100; /* apply user gain in post_hud when supersampling */
+    const int gain256 = (gain_pct * 256 + 50) / 100;
     for (int y = 0; y < h; y += 2) {
         const int r0 = y * w, r1 = r0 + w;
         const int cr = n + (y >> 1) * w;
@@ -572,28 +634,28 @@ inline bool hud_filter_frame(uint8_t *d, int w, int h, const HudFilter &f, std::
                 if (sg > sig_max)
                     sig_max = sg;
                 a_sum += a;
-                int level = gain_pct == 100 ? int(d[k]) : hud_limit(int(d[k]) * gain_pct / 100);
+                int level = gain_pct == 100 ? int(d[k]) : hud_limit((int(d[k]) * gain256 + 128) >> 8);
                 if (sg >= 44) {
                     const int lift = (sg * 42) >> 8;
                     if (level < 234)
                         level = std::min(234, level + lift);
                 }
-                d[k] = (uint8_t)((level * a + 127) / 255);
+                d[k] = (uint8_t)hud_div255(level * a);
             }
             if (a_max < 10 && f.fade >= 95) {
                 d[c] = 128;
                 d[c + half_w] = 128;
             } else if (sig_max >= 44) {
                 const int c_alpha = (a_max * 3 + (a_sum >> 2)) >> 2;
-                const int sat_boost = 100 + (sig_max * 30) / 255;
-                const int du = ((int(d[c]) - 128) * c_alpha / 255) * sat_boost / 100;
-                const int dv = ((int(d[c + half_w]) - 128) * c_alpha / 255) * sat_boost / 100;
+                const int sat_mul = 256 + ((sig_max * 77) >> 8);
+                const int du = ((((int(d[c]) - 128) * c_alpha) >> 8) * sat_mul) >> 8;
+                const int dv = ((((int(d[c + half_w]) - 128) * c_alpha) >> 8) * sat_mul) >> 8;
                 d[c] = (uint8_t)hud_limit(128 + du);
                 d[c + half_w] = (uint8_t)hud_limit(128 + dv);
             } else {
-                const int c_alpha = (a_sum + a_max) / 5;
-                d[c] = (uint8_t)(128 + (int(d[c]) - 128) * c_alpha / 255);
-                d[c + half_w] = (uint8_t)(128 + (int(d[c + half_w]) - 128) * c_alpha / 255);
+                const int c_alpha = ((a_sum + a_max) * 51) >> 8;
+                d[c] = (uint8_t)(128 + (((int(d[c]) - 128) * c_alpha) >> 8));
+                d[c + half_w] = (uint8_t)(128 + (((int(d[c + half_w]) - 128) * c_alpha) >> 8));
             }
         }
     }
@@ -607,35 +669,33 @@ inline bool hud_filter_frame(uint8_t *d, int w, int h, const HudFilter &f, std::
  *  - Snaps sub-visible residual haze (< 5) to strict transparent black (Y=0). */
 inline void hud_filter_post_hud(uint8_t *d, int w, int h, const HudFilter &f)
 {
-    if (!f.enabled || !d || w < 4 || h < 4 || ((w | h) & 1))
+    if (!f.enabled || !d || w < 4 || h < 4 || ((w | h) & 1) || w > 4096)
         return;
     const int n = w * h;
     const int half_w = w >> 1;
 
-    /* Precompute 256-entry optical clarity LUT:
-     * preserves smooth anti-aliased foot [5..60], gently lifts thin-line
-     * midtones [60..210] (~+14% clarity on windshield) and scales by f.gain. */
     uint8_t y_lut[256];
     const int strict_zero = f.fade >= 95 ? 5 : 0;
     for (int v = 0; v < 256; v++) {
         if (v <= strict_zero) {
             y_lut[v] = 0;
         } else {
-            /* Mild gamma-like optical lift for supersampled thin lines:
-             * v + 0.18 * v * (255 - v) / 255 keeps shoulders smooth & lifts lines crisp. */
             const int lift = (v * (255 - v) * 46) >> 16;
             const int boosted = (v + lift) * f.gain / 100;
             y_lut[v] = (uint8_t)hud_limit(boosted);
         }
     }
 
+    uint8_t hf[4096];
+    for (int x = 0; x < w; x++) {
+        const int lf = hud_smooth_fade(x, f.left);
+        const int rf = hud_smooth_fade(w - 1 - x, f.right);
+        hf[x] = (uint8_t)hud_div255(lf * rf);
+    }
+
     for (int y = 0; y < h; y += 2) {
-        const int tf0 = hud_smooth_fade(y, f.top);
-        const int bf0 = hud_smooth_fade(h - 1 - y, f.bottom);
-        const int vf0 = (tf0 * bf0 + 127) / 255;
-        const int tf1 = hud_smooth_fade(y + 1, f.top);
-        const int bf1 = hud_smooth_fade(h - 2 - y, f.bottom);
-        const int vf1 = (tf1 * bf1 + 127) / 255;
+        const int vf0 = hud_div255(hud_smooth_fade(y, f.top) * hud_smooth_fade(h - 1 - y, f.bottom));
+        const int vf1 = hud_div255(hud_smooth_fade(y + 1, f.top) * hud_smooth_fade(h - 2 - y, f.bottom));
         const int vfc = (vf0 + vf1) >> 1;
         uint8_t *const y0 = d + y * w;
         uint8_t *const y1 = y0 + w;
@@ -644,22 +704,17 @@ inline void hud_filter_post_hud(uint8_t *d, int w, int h, const HudFilter &f)
 
         for (int cx = 0; cx < half_w; cx++) {
             const int x = cx << 1;
-            const int lf0 = hud_smooth_fade(x, f.left);
-            const int rf0 = hud_smooth_fade(w - 1 - x, f.right);
-            const int hf0 = (lf0 * rf0 + 127) / 255;
-            const int lf1 = hud_smooth_fade(x + 1, f.left);
-            const int rf1 = hud_smooth_fade(w - 2 - x, f.right);
-            const int hf1 = (lf1 * rf1 + 127) / 255;
+            const int hf0 = hf[x];
+            const int hf1 = hf[x + 1];
+            const int ef00 = hud_div255(vf0 * hf0);
+            const int ef01 = hud_div255(vf0 * hf1);
+            const int ef10 = hud_div255(vf1 * hf0);
+            const int ef11 = hud_div255(vf1 * hf1);
 
-            const int ef00 = (vf0 * hf0 + 127) / 255;
-            const int ef01 = (vf0 * hf1 + 127) / 255;
-            const int ef10 = (vf1 * hf0 + 127) / 255;
-            const int ef11 = (vf1 * hf1 + 127) / 255;
-
-            const int p00 = (int(y_lut[y0[x]])     * ef00 + 127) / 255;
-            const int p01 = (int(y_lut[y0[x + 1]]) * ef01 + 127) / 255;
-            const int p10 = (int(y_lut[y1[x]])     * ef10 + 127) / 255;
-            const int p11 = (int(y_lut[y1[x + 1]]) * ef11 + 127) / 255;
+            const int p00 = hud_div255(int(y_lut[y0[x]])     * ef00);
+            const int p01 = hud_div255(int(y_lut[y0[x + 1]]) * ef01);
+            const int p10 = hud_div255(int(y_lut[y1[x]])     * ef10);
+            const int p11 = hud_div255(int(y_lut[y1[x + 1]]) * ef11);
             y0[x]     = (uint8_t)p00;
             y0[x + 1] = (uint8_t)p01;
             y1[x]     = (uint8_t)p10;
@@ -670,10 +725,10 @@ inline void hud_filter_post_hud(uint8_t *d, int w, int h, const HudFilter &f)
                 ur[cx] = 128;
                 vr[cx] = 128;
             } else {
-                const int efc = (vfc * ((hf0 + hf1) >> 1) + 127) / 255;
+                const int efc = hud_div255(vfc * ((hf0 + hf1) >> 1));
                 if (efc < 255) {
-                    ur[cx] = (uint8_t)(128 + (int(ur[cx]) - 128) * efc / 255);
-                    vr[cx] = (uint8_t)(128 + (int(vr[cx]) - 128) * efc / 255);
+                    ur[cx] = (uint8_t)(128 + (((int(ur[cx]) - 128) * efc) >> 8));
+                    vr[cx] = (uint8_t)(128 + (((int(vr[cx]) - 128) * efc) >> 8));
                 }
             }
         }

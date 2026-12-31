@@ -1947,10 +1947,28 @@ bool extractLaneCutout(const uint8_t *frame, uint32_t fw, uint32_t fh, PixelForm
                     return false;
                 }
             }
-            if (!columns.restore(out->lanes)) out->lanes.clear();
-            else if (!columns.display.empty()) {
+            const bool restored = columns.restore(out->lanes);
+            if (!columns.display.empty()) {
                 out->img.rgba.swap(columns.display);
                 out->img.hash = fnv1a_64(out->img.rgba.data(), out->img.rgba.size());
+            }
+            if (!restored) {
+                /* Keep all classified vector arrows instead of wiping out->lanes to empty
+                 * when divider spacing or a special column (e.g. "可变车道") breaks strict
+                 * column restoration. Append a glyphW sentinel if non-arrow glyphs existed
+                 * so the caller can fall back to the intact raw cutout when needed. */
+                std::vector<ParsedLane> kept;
+                kept.reserve(out->lanes.size() + 1);
+                for (const auto &pl : out->lanes) {
+                    if (!pl.follows.empty() || !pl.others.empty()) kept.push_back(pl);
+                }
+                if (!columns.glyphs.empty() && kept.size() < 8) {
+                    ParsedLane u;
+                    u.glyphW = std::max(1, columns.glyphs.front().w);
+                    u.glyphX = columns.glyphs.front().x;
+                    kept.push_back(u);
+                }
+                out->lanes.swap(kept);
             }
             out->detail = "";
             out->active = true;
@@ -2030,10 +2048,15 @@ bool extractLaneCutout(const uint8_t *frame, uint32_t fw, uint32_t fh, PixelForm
         const float botPct = card->pct.y + card->pct.h;
         // Inset x by 2.0% and bottom by 1.2% so rounded bottom corners never touch bright daytime map!
         const float safeBot = botPct - 1.2f;
-        const float innerTopTight = std::max(card->pct.y + 14.0f, botPct - 10.4f);
+        const float innerTopTight = std::max(card->pct.y + 14.0f, botPct - 9.8f);
         if (safeBot - innerTopTight >= 4.5f) {
             RoiPct innerBotTight{card->pct.x + 2.0f, innerTopTight, std::max(12.0f, card->pct.w - 4.0f), safeBot - innerTopTight};
             if (acceptLane(innerBotTight, rhd ? "laneCardBottom_rhd" : "laneCardBottom", false)) return true;
+        }
+        const float innerTopMid = std::max(card->pct.y + 14.0f, botPct - 11.4f);
+        if (safeBot - innerTopMid >= 4.8f) {
+            RoiPct innerBotMid{card->pct.x + 2.0f, innerTopMid, std::max(12.0f, card->pct.w - 4.0f), safeBot - innerTopMid};
+            if (acceptLane(innerBotMid, rhd ? "laneCardBottom_rhd" : "laneCardBottom", false)) return true;
         }
         const float innerTop = std::max(card->pct.y + 14.0f, botPct - 13.0f);
         if (safeBot - innerTop >= 5.0f) {
@@ -2391,6 +2414,8 @@ void VisionPipeline::processFrame(const uint8_t *frame, uint32_t fw, uint32_t fh
 
     if (laneOut) {
         *laneOut = laneCommitted_ ? lastLane_ : LaneResult();
+        if (!laneOut->active && sample.detail && sample.detail[0])
+            laneOut->detail = sample.detail;
         if (card.dashboard) {
             laneOut->backgroundPct = sample.backgroundPct;
             laneOut->searchOffset = sample.searchOffset;

@@ -47,6 +47,12 @@ public:
                 last_spec_sec_ = 0;
                 last_spec_nsec_ = -1;
                 last_spec_size_ = -1;
+                if (want_active && last_paused_ms_ > 0 && now_ms - last_paused_ms_ >= 15000) {
+                    diag_logs_ = 0;
+                    last_diag_str_.clear();
+                } else if (!want_active) {
+                    last_paused_ms_ = now_ms;
+                }
             }
             if (!want_active) {
                 if (had_lane_) {
@@ -66,10 +72,10 @@ public:
         last_poll_ms_ = now_ms;
 
         /* Rate-limited diagnostic relay from woc-cid-vision/diag.txt into waze-on-cluster.log */
-        if (diag_logs_ < 25 && (last_diag_log_ms_ == 0 || now_ms - last_diag_log_ms_ >= 8000)) {
+        if (diag_logs_ < 60 && (last_diag_log_ms_ == 0 || now_ms - last_diag_log_ms_ >= 10000)) {
             FILE *dfp = std::fopen((dir_ + "/diag.txt").c_str(), "rb");
             if (dfp) {
-                char dbuf[320];
+                char dbuf[384];
                 const size_t dn = std::fread(dbuf, 1, sizeof(dbuf) - 1, dfp);
                 std::fclose(dfp);
                 while (dn > 0 && (dbuf[dn - 1] == '\n' || dbuf[dn - 1] == '\r'))
@@ -234,6 +240,7 @@ private:
     std::vector<uint8_t> raw_rgba_;
     unsigned raw_w_ = 0, raw_h_ = 0;
     int64_t last_diag_log_ms_ = 0;
+    int64_t last_paused_ms_ = 0;
     unsigned diag_logs_ = 0;
     std::string last_diag_str_;
 };
