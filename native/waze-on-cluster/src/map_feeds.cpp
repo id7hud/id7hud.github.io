@@ -622,14 +622,19 @@ void MapFeeds::send_hud_card()
                             ch[k] = top * (1.0f - fy) + bot * fy;
                         }
                         uint8_t *dst = &hud_speed_arrow_[((size_t)dy * lw + (size_t)dx) * 4];
-                        if (ch[3] < 24.0f) {
+                        if (ch[3] < 22.0f) {
                             dst[0] = dst[1] = dst[2] = dst[3] = 0;
                         } else {
-                            /* Boost brightness slightly for additive windshield HUD clarity. */
-                            dst[0] = (uint8_t)std::min(255.0f, ch[0] * 1.15f);
-                            dst[1] = (uint8_t)std::min(255.0f, ch[1] * 1.15f);
-                            dst[2] = (uint8_t)std::min(255.0f, ch[2] * 1.15f);
-                            dst[3] = (uint8_t)std::min(255.0f, ch[3] * 1.08f);
+                            /* Boost dim non-recommended gray arrows and "可变车道"
+                             * glyphs so they stay clearly legible on BMW's additive
+                             * windshield HUD without washing out bright white arrows. */
+                            const float lum = 0.299f * ch[0] + 0.587f * ch[1] + 0.114f * ch[2];
+                            const float gain = (lum < 185.0f) ? 1.32f : 1.12f;
+                            const float a_boost = (ch[3] < 190.0f) ? std::min(235.0f, ch[3] * 1.45f) : std::min(255.0f, ch[3] * 1.12f);
+                            dst[0] = (uint8_t)std::min(255.0f, ch[0] * gain);
+                            dst[1] = (uint8_t)std::min(255.0f, ch[1] * gain);
+                            dst[2] = (uint8_t)std::min(255.0f, ch[2] * gain);
+                            dst[3] = (uint8_t)a_boost;
                         }
                     }
                 }

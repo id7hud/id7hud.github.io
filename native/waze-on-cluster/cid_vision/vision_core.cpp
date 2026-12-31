@@ -196,13 +196,14 @@ struct LaneColumns {
     // Keep the source strip out of direction classification and brightness
     // voting. Only commit it when restore() validates every cell boundary.
     void isolate(ImageRgba &image, int cropX, int cropW) {
-        if (glyphs.empty() || separators.size() < 2) return;
+        if (glyphs.empty()) return;
         display = image.rgba; // bounded by the existing 264 x 64 cutout
         for (auto &g : glyphs) {
-            int left = (g.x - cropX) * image.w / cropW;
-            int right = ((g.x + g.w - cropX) * image.w + cropW - 1) / cropW;
+            int left = std::max(0, std::min((int)image.w, (g.x - cropX) * (int)image.w / cropW));
+            int right = std::max(left, std::min((int)image.w, ((g.x + g.w - cropX) * (int)image.w + cropW - 1) / cropW));
             g.x = left;
             g.w = right - left;
+            if (g.w <= 0) continue;
             for (unsigned y = 0; y < image.h; ++y) {
                 auto start = image.rgba.begin() + (y * image.w + left) * 4;
                 std::fill(start, start + g.w * 4, 0);
@@ -446,7 +447,7 @@ bool tryExtractLaneRoi(const uint8_t *frame, uint32_t fw, uint32_t fh, PixelForm
         }
     }
 
-    const int bgTol = isDarkCard ? 42 : 28;
+    const int bgTol = dashboard ? (isDarkCard ? 20 : 24) : (isDarkCard ? 28 : 26);
     std::vector<int> q;
     q.reserve((size_t)nPix / 2);
     auto pushSeed = [&](int x, int y) {
@@ -669,7 +670,7 @@ bool tryExtractLaneRoi(const uint8_t *frame, uint32_t fw, uint32_t fh, PixelForm
                 }
             }
         }
-        if (height < minSpanH || width < height * 0.20f || longest < height * 0.32f ||
+        if (height < minSpanH || width < height * 0.20f || longest < height * 0.25f ||
             (bands >= 3 && width < height * 0.48f)) {
             if (columns && width >= 6 && height >= minSpanH) {
                 columns->labels.push_back(center);
@@ -717,9 +718,18 @@ bool tryExtractLaneRoi(const uint8_t *frame, uint32_t fw, uint32_t fh, PixelForm
         if (validArrows >= 3 && squareSpans * 4 >= validArrows * 3 &&
             anchors * 2 < validArrows) return false;
     }
-    if (columns && columns->separators.size() >= 2) {
-        for (const auto &g : columns->glyphs)
-            std::fill(arrowCol.begin() + g.x, arrowCol.begin() + g.x + g.w, 1);
+    if (columns && !columns->glyphs.empty()) {
+        int minAx = rw, maxAx = -1;
+        for (int ax : columns->arrows) {
+            if (ax < minAx) minAx = ax;
+            if (ax > maxAx) maxAx = ax;
+        }
+        for (const auto &g : columns->glyphs) {
+            const bool nearArrows = (maxAx >= minAx) && (g.w <= fgH * 1.28f) &&
+                (g.x + g.w >= minAx - (int)(fgH * 1.75f)) && (g.x <= maxAx + (int)(fgH * 1.75f));
+            if (columns->separators.size() >= 2 || nearArrows)
+                std::fill(arrowCol.begin() + g.x, arrowCol.begin() + g.x + g.w, 1);
+        }
     }
     // Isolated speed discs have a wide base, unlike a narrow lane stem.
     if (fgSpans.size() == 1 && fgW > fgH * 0.8f) {
@@ -747,7 +757,7 @@ bool tryExtractLaneRoi(const uint8_t *frame, uint32_t fw, uint32_t fh, PixelForm
             const int d = distMap[sidx];
             uint8_t cR, cG, cB;
             readRgb(frame, fw, fmt, r.x0 + sx, r.y0 + sy, cR, cG, cB);
-            const int ramp = isDarkCard ? 38 : 26;
+            const int ramp = dashboard ? (isDarkCard ? 18 : 22) : (isDarkCard ? 22 : 24);
             int alpha = (d < bgTol + ramp) ? ((d - bgTol) * 255 / ramp) : 255;
             if (isLightCard) {
                 const int lum = lumaOf(cR, cG, cB);
@@ -1717,8 +1727,15 @@ static std::vector<ParsedLane> classifyLaneSpans(const ImageRgba &cutout, bool k
         }
         if (run > best) { second = best; best = run; bestEnd = x1; }
         else second = std::max(second, run);
-        // Two comparable full-length stems are ambiguous (e.g. a text glyph).
-        if (second && second * 3 >= best * 2) continue;
+        // Two comparable full-length stems are ambiguous (e.g. a text glyph like "可变车道"
+        // with twin vertical sawtooth walls). Mark as unclassified glyph so raw strip is kept.
+        if (second && second * 3 >= best * 2) {
+            if (keepPositions && sw >= 8 && sw <= sh * 1.35f) {
+                out.back().glyphX = x0;
+                out.back().glyphW = sw;
+            }
+            continue;
+        }
         if (best && (stem < bestEnd - best || stem > bestEnd + 1))
             stem = bestEnd - (best - 1) * 0.5f;
         int stemRows = 0;
@@ -1816,9 +1833,24 @@ static std::vector<ParsedLane> classifyLaneSpans(const ImageRgba &cutout, bool k
         ParsedLane pl;
         std::vector<std::string> dirs;
         if (straight) dirs.push_back("STRAIGHT_ON");
-        if (hasLeft) dirs.push_back(uLeft ? "UTURN_LEFT" : slight(0) ? "SLIGHT_LEFT" : "LEFT");
+        if (hasLeft) {
+            if (uLeft) {
+                dirs.push_back("UTURN_LEFT");
+                /* Compound Left + U-turn ("左转+掉头"): upper-left arm extends past U arch */
+                if (highOuter[0] >= std::max(3, minArm / 2) && crownL >= minArm)
+                    dirs.push_back("LEFT");
+            } else {
+                dirs.push_back(slight(0) ? "SLIGHT_LEFT" : "LEFT");
+            }
+        }
         if (hasRight) dirs.push_back(uRight ? "UTURN_RIGHT" : slight(1) ? "SLIGHT_RIGHT" : "RIGHT");
-        if (dirs.empty()) continue;
+        if (dirs.empty()) {
+            if (keepPositions && sw >= 8 && sw <= sh * 1.35f) {
+                out.back().glyphX = x0;
+                out.back().glyphW = sw;
+            }
+            continue;
+        }
 
         if (dirs.size() >= 2) {
             // Evaluate compound branches independently before any whole-lane bright ratio gate,
@@ -1962,10 +1994,14 @@ bool extractLaneCutout(const uint8_t *frame, uint32_t fw, uint32_t fh, PixelForm
                  * so the caller can fall back to the intact raw cutout when needed. */
                 std::vector<ParsedLane> kept;
                 kept.reserve(out->lanes.size() + 1);
+                bool hasGlyph = false;
                 for (const auto &pl : out->lanes) {
-                    if (!pl.follows.empty() || !pl.others.empty()) kept.push_back(pl);
+                    if (!pl.follows.empty() || !pl.others.empty() || pl.glyphW > 0) {
+                        if (pl.glyphW > 0) hasGlyph = true;
+                        kept.push_back(pl);
+                    }
                 }
-                if (!columns.glyphs.empty() && kept.size() < 8) {
+                if (!hasGlyph && !columns.glyphs.empty() && kept.size() < 8) {
                     ParsedLane u;
                     u.glyphW = std::max(1, columns.glyphs.front().w);
                     u.glyphX = columns.glyphs.front().x;
