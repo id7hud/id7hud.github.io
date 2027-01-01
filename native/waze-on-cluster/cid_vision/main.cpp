@@ -32,7 +32,7 @@ extern char **environ;
 
 namespace {
 
-constexpr int64_t kDeadmanMs = 15000;
+constexpr int64_t kDeadmanMs = 6000;
 constexpr int64_t kGrabChangingMs = 450;
 constexpr int64_t kGrabStaticMs = 750;
 constexpr int64_t kGrabNoCardMs = 800;

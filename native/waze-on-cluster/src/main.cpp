@@ -1072,7 +1072,18 @@ int serve(Config cfg)
                 log_info("guidance: native CarPlay/SOMEIP lanes active; CID vision kept dormant for this navigation");
             }
         }
-        const bool want_vision = !id8 && guiding_now && !seen_native_lanes && feed.hud_enabled_on() &&
+        /* Strict CID vision gate: ONLY capture while CarPlay (Amap) is actively navigating
+         * (never idle, never BMW native nav, never while Studio Settings UI is open on CID,
+         * and only when approaching an intersection where Amap shows a lane strip). */
+        const int vision_dist_m = maneuver_distance_m(feed.maneuver());
+        const int vision_trig_m = feed.hud_trigger_m() + 200;
+        const int vision_max_m = vision_trig_m > 800 ? vision_trig_m : 800;
+        const bool near_junction = (vision_dist_m >= 0 && vision_dist_m <= vision_max_m);
+        const bool studio_open = (control.owner_fd() >= 0);
+        const bool carplay_guiding = guided && guidance.guiding() == 1 &&
+                                     guidance.provider() == 1 && !guidance.bmw_route();
+        const bool want_vision = !id8 && carplay_guiding && !studio_open && near_junction &&
+                                 !seen_native_lanes && feed.hud_enabled_on() &&
                                  feed.hud_show_lanes_on() && feed.maneuver().lanes.empty();
         const std::string turn_key = std::to_string((int)feed.maneuver().kind) + "|" + feed.maneuver().road;
         cid_vision.tick(now, want_vision, turn_key, &feed);

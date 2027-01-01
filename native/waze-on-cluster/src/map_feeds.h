@@ -101,6 +101,7 @@ public:
                           unsigned raw_w, unsigned raw_h, bool has_unclassified);
     bool hud_show_lanes_on() const { return base_.hud_show_lanes; }
     bool hud_enabled_on() const { return hud_on_; }
+    int hud_trigger_m() const { return base_.hud_trigger_m; }
     void set_hud_card_plate(bool dark_plate);
     void set_hud_card_size(unsigned pct);
     void set_hud_card_offset(int dx, int dy);
