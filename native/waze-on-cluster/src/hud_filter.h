@@ -153,11 +153,27 @@ inline bool hud_filter_frame(uint8_t *d, int w, int h, const HudFilter &f, std::
     const int sr = w >= 640 ? 2 : 1;
 
     int hist[32] = {};
+    int htotal = 0;
     const int hstep = sr * 4;
     for (int y = 0; y < h; y += hstep)
-        for (int x = 0; x < w; x += hstep)
+        for (int x = 0; x < w; x += hstep) {
             ++hist[d[y * w + x] >> 3];
+            ++htotal;
+        }
     const int raw_bg = 4 + 8 * int(std::max_element(hist, hist + 32) - hist);
+    /* Also track P75 background luminance for dual-tone maps (e.g. Baidu Night's dark land + lighter gray road deck). */
+    int raw_bg75 = raw_bg;
+    {
+        int acc = 0;
+        const int target75 = (htotal * 3) >> 2;
+        for (int b = 0; b < 32; b++) {
+            acc += hist[b];
+            if (acc >= target75) {
+                raw_bg75 = 4 + 8 * b;
+                break;
+            }
+        }
+    }
     int bg = raw_bg;
     bool day;
     if (io_bg && *io_bg >= 0) {
@@ -207,9 +223,13 @@ inline bool hud_filter_frame(uint8_t *d, int w, int h, const HudFilter &f, std::
         }
     }
 
-    /* Smooth signed white/bright-line thresholds. */
-    const int night_cut = std::max(bg + 20, f.cut >= 210 ? std::max(bg + 76, f.cut - 48) : std::max(58, f.cut - 30));
-    const int day_cut = f.cut >= 210 ? hud_limit(bg + 14 + (f.cut - 233) / 2, 248) : std::max(80, f.cut + 14);
+    /* Smooth continuous white/bright-line thresholds anchored to measured bg & bg75
+     * (fixes the old f.cut < 210 cliff where daytime Baidu/Amap backgrounds leaked when cut=160!). */
+    const int cut_delta = (f.cut - 180) / 4;
+    const int night_floor = std::max(bg + 28, std::min(raw_bg75 + 24, 152));
+    const int night_cut = std::max(night_floor, std::max(72, f.cut - 22));
+    const int day_anchor = std::max(bg + 10, raw_bg75 + 6);
+    const int day_cut = hud_limit(std::max(bg + 6, day_anchor + cut_delta), 250);
     const int span = sr == 2 ? std::max(28, std::min(46, w / 22))
                              : (w < 320 ? std::max(10, std::min(22, w / 10)) : std::max(14, std::min(26, w / 22)));
     const int dspan = std::max(7, span * 7 / 10);
@@ -259,7 +279,7 @@ inline bool hud_filter_frame(uint8_t *d, int w, int h, const HudFilter &f, std::
     const auto sig_luma = [&](int xx, int yy) { return int(d[yy * w + xx]); };
 
     const bool do_ribbon = (w >= 64 && h >= 32);
-    const int cut_shift = (f.cut - 233) / 2; /* continuous sensitivity adjustment from user slider */
+    const int cut_shift = (f.cut - 180) / 3; /* balanced continuous sensitivity around cut=180 */
     const int fade256 = (f.fade * 256 + 50) / 100;
     const int detail256 = (f.detail * 256 + 50) / 100;
     const int green256 = (f.green * 256 + 50) / 100;
@@ -328,7 +348,9 @@ inline bool hud_filter_frame(uint8_t *d, int w, int h, const HudFilter &f, std::
                         }
                     }
                 }
-                const int neutral = hud_smooth_ramp(96 - sat, 0, 38);
+                const int blue_tint = (!day && b > r + 26) ? (b - r - 26) : 0;
+                const int eff_sat = sat + blue_tint;
+                const int neutral = hud_smooth_ramp(96 - eff_sat, 0, 38);
                 if (!day) {
                     const int detail_boost = (l >= bg + 36) ? ((ridge * detail256) >> 8) : 0;
                     const int line = hud_smooth_ramp(l + detail_boost, night_cut - 18, night_cut + 26);
@@ -375,46 +397,74 @@ inline bool hud_filter_frame(uint8_t *d, int w, int h, const HudFilter &f, std::
                     }
                     /* 1c. Fine ridge boost for thin markings & zebra stripes on lighter roads. */
                     const int base_l = l - ridge;
-                    if (f.detail > 0 && ridge >= 11 && l >= std::max(165, f.cut - 60) &&
+                    if (f.detail > 0 && ridge >= 11 && l >= std::max(165, f.cut - 40) &&
                         (l >= bg + 6 || base_l < bg - 32)) {
                         const int r_keep = (hud_smooth_ramp(ridge, 11, 34) * detail256) >> 8;
                         line = std::max(line, r_keep);
+                    }
+                    /* 1d. 3D horizon/top-sky flat-haze damper (suppresses Baidu/Amap daytime sky mist). */
+                    if (line > 0 && y < (h * 22) / 100 && ridge < 14) {
+                        const int sky_damp = hud_smooth_ramp(y, 0, std::max(4, (h * 22) / 100));
+                        line = hud_div255(line * (96 + ((sky_damp * 159) >> 8)));
                     }
                     keep_white = (line * neutral) >> 8;
                 }
             }
 
-            /* 2. Vivid green / cyan-green navigation route (smooth S-ramp; rejects dull parks). */
+            /* 2. Vivid green / cyan-green navigation route (strict purity rejects Baidu daytime mint parks
+             *    AND Baidu V22 nighttime 3D glowing green trees g~151 while keeping emerald/cyan routes 100% vivid). */
             int keep_green = 0;
             const int g_diff = g - r;
-            if (f.green > 0 && g_diff > 16 && g >= 82 && sat > 42 && g - b > -22) {
+            const int g_min_diff = day ? 32 : 24;
+            const int g_min_sat  = day ? 56 : 48;
+            const int g_min_luma = day ? 82 : 158;
+            if (f.green > 0 && g_diff > g_min_diff && g >= g_min_luma && sat > g_min_sat && g - b > -26) {
                 const int purity = g_diff * 255 / g;
-                const int rg_s = std::min(hud_smooth_ramp(g_diff, 16, 52), hud_smooth_ramp(sat, 42, 84));
-                const int pg_s = std::min(hud_smooth_ramp(purity, 70, 120), hud_smooth_ramp(g, 82, 124));
-                const int gb_s = hud_smooth_ramp(g - b, -22, 10);
-                keep_green = (hud_div255(std::min(rg_s, pg_s) * gb_s) * green256) >> 8;
+                const int rg_s = std::min(hud_smooth_ramp(g_diff, g_min_diff, g_min_diff + 42),
+                                          hud_smooth_ramp(sat, g_min_sat, g_min_sat + 42));
+                const int pg_s = std::min(hud_smooth_ramp(purity, day ? 100 : 72, day ? 150 : 120),
+                                          hud_smooth_ramp(g, g_min_luma, g_min_luma + 40));
+                const int gb_s = hud_smooth_ramp(g - b, -26, 10);
+                const int pastel_ok = day ? hud_smooth_ramp(175 - r, 0, 50) : 255;
+                keep_green = (hud_div255(hud_div255(std::min(rg_s, pg_s) * gb_s) * pastel_ok) * green256) >> 8;
             }
 
-            /* 3. Red / orange / yellow traffic bars, turn ribbons & warm countdown badges. */
+            /* 3. Red / orange / amber traffic bars & signals (rejects Baidu daytime cream/yellow arterial roads). */
             int keep_warm = 0;
             const int w_diff = r - b;
-            if (f.warm > 0 && w_diff > 28 && r >= 92 && sat > 46 && r - g > -28) {
+            const int w_min_diff = day ? 52 : 28;
+            const int w_min_sat  = day ? 64 : 46;
+            if (f.warm > 0 && w_diff > w_min_diff && r >= 92 && sat > w_min_sat && r - g > -28) {
                 const int purity = w_diff * 255 / r;
-                const int rw_s = std::min(hud_smooth_ramp(w_diff, 28, 70), hud_smooth_ramp(sat, 46, 88));
-                const int pw_s = std::min(hud_smooth_ramp(purity, 78, 126), hud_smooth_ramp(r, 92, 136));
+                const int rw_s = std::min(hud_smooth_ramp(w_diff, w_min_diff, w_min_diff + 48),
+                                          hud_smooth_ramp(sat, w_min_sat, w_min_sat + 46));
+                const int pw_s = std::min(hud_smooth_ramp(purity, day ? 118 : 78, day ? 168 : 126),
+                                          hud_smooth_ramp(r, 92, 136));
                 const int rg_s = hud_smooth_ramp(r - g, -28, 6);
-                keep_warm = (hud_div255(std::min(rw_s, pw_s) * rg_s) * warm256) >> 8;
+                const int cream_ok = day ? hud_smooth_ramp(148 - b, 0, 48) : 255;
+                keep_warm = (hud_div255(hud_div255(std::min(rw_s, pw_s) * rg_s) * cream_ok) * warm256) >> 8;
             }
 
-            /* 4. Blue ego arrow / guidance indicator. */
+            /* 4. Blue ego arrow / guidance indicator:
+             *    - Day: rejects pale-blue rivers & 3D sky (high r, low purity).
+             *    - Night: rejects Baidu V22 deep-indigo night sky & 3D skyscraper walls/windows
+             *      (RGB ~ 66,112,196 where g < 145 & b < 210), keeping only bright luminous cyan-blue
+             *      ego rings & navigation turn arrows (b >= 205, g >= 148). */
             int keep_blue = 0;
             const int b_diff = b - r;
-            if (b_diff > 50 && b >= 132 && sat > 68 && b - g > -6) {
+            const int b_min_diff = day ? 62 : 90;
+            const int b_min_sat  = day ? 78 : 96;
+            const int b_min_val  = day ? 132 : 206;
+            if (b_diff > b_min_diff && b >= b_min_val && sat > b_min_sat && b - g > -6 && (day || g >= 146)) {
                 const int purity = b_diff * 255 / b;
-                const int rb_s = std::min(hud_smooth_ramp(b_diff, 50, 96), hud_smooth_ramp(sat, 68, 112));
-                const int pb_s = std::min(hud_smooth_ramp(purity, 104, 150), hud_smooth_ramp(b, 132, 172));
+                const int rb_s = std::min(hud_smooth_ramp(b_diff, b_min_diff, b_min_diff + 48),
+                                          hud_smooth_ramp(sat, b_min_sat, b_min_sat + 44));
+                const int pb_s = std::min(hud_smooth_ramp(purity, day ? 128 : 112, day ? 174 : 156),
+                                          hud_smooth_ramp(b, b_min_val, std::min(255, b_min_val + 38)));
                 const int bg_s = hud_smooth_ramp(b - g, -6, 22);
-                keep_blue = hud_div255(std::min(rb_s, pb_s) * bg_s);
+                const int sky_ok = day ? hud_smooth_ramp(155 - r, 0, 45)
+                                       : (y < (h * 45) / 100 ? hud_smooth_ramp(g - 146, 0, 36) : 255);
+                keep_blue = hud_div255(hud_div255(std::min(rb_s, pb_s) * bg_s) * sky_ok);
             }
 
             /* 5. Compact traffic-light & speed/emergency badge detector. */
@@ -430,12 +480,13 @@ inline bool hud_filter_frame(uint8_t *d, int w, int h, const HudFilter &f, std::
                     }
                 }
                 const int y_diff = std::min(r, g) - b;
-                if (f.warm > 0 && y_diff > 48 && r >= 140 && g >= 104 && std::abs(r - g) <= 72) {
-                    const int cand = (std::min(hud_smooth_ramp(y_diff, 48, 98), hud_smooth_ramp(r, 140, 188)) * warm256) >> 8;
+                const int y_min_diff = day ? 88 : 52;
+                if (f.warm > 0 && y_diff > y_min_diff && (!day || b < 115) && r >= 140 && g >= 104 && std::abs(r - g) <= 72) {
+                    const int cand = (std::min(hud_smooth_ramp(y_diff, y_min_diff, y_min_diff + 56), hud_smooth_ramp(r, 140, 188)) * warm256) >> 8;
                     if (cand > 12) {
                         const int cpeak = span_peak(x, y, y_diff, sig_span, sig_dspan, sig_yel);
-                        if (cpeak >= 20)
-                            keep_signal = std::max(keep_signal, hud_div255(cand * hud_smooth_ramp(cpeak, 18, 42)));
+                        if (cpeak >= 22)
+                            keep_signal = std::max(keep_signal, hud_div255(cand * hud_smooth_ramp(cpeak, 20, 44)));
                     }
                 }
                 if (f.green > 0 && g_diff > 32 && g >= 90 && (g - b) >= -18 && sat >= 50) {
@@ -471,10 +522,10 @@ inline bool hud_filter_frame(uint8_t *d, int w, int h, const HudFilter &f, std::
                     if (peak < 22)
                         keep_warm = hud_div255(keep_warm * hud_smooth_ramp(peak, 5, 22));
                 }
-                if (keep_white > 0 && ridge < 10 && f.cut >= 180) {
+                if (keep_white > 0 && ridge < 12 && f.fade >= 50) {
                     const int peak = span_peak(x, y, l, span, dspan, sig_luma);
-                    const int p_lo = day ? 10 : 5;
-                    const int p_hi = day ? 26 : 16;
+                    const int p_lo = day ? 12 : 6;
+                    const int p_hi = day ? 30 : 18;
                     if (peak < p_hi)
                         keep_white = hud_div255(keep_white * hud_smooth_ramp(peak + ridge, p_lo, p_hi));
                 }

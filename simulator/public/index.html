@@ -2,7 +2,7 @@
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
-<title>基于iDrive-Apps开源版修改 · 全功能模拟器 (v0.22.42 / Studio v0.12.53)</title>
+<title>基于iDrive-Apps开源版修改 · 全功能模拟器 (v0.22.43 / Studio v0.12.54)</title>
 <style>
   :root {
     --bg: #040810;
@@ -99,7 +99,7 @@
 <div class="topbar">
   <div class="title">
     <span>基于iDrive-Apps开源版修改 · 小白学摄影：370276346</span>
-    <span class="badge">waze-on-cluster 0.22.42 · Studio 0.12.53</span>
+    <span class="badge">waze-on-cluster 0.22.43 · Studio 0.12.54</span>
   </div>
   <div class="controls">
     <select id="sceneSel" title="选择测试地图场景">
@@ -265,17 +265,29 @@ function applyExactHudFilter(rgbaSrc, w, h, f) {
     const maskTmp = new Uint8Array(n);
     const sigBuf = new Uint8Array(n);
     const hist = new Int32Array(32);
+    let htotal = 0;
     for (let y = 0; y < h; y += 4)
-      for (let x = 0; x < w; x += 4)
+      for (let x = 0; x < w; x += 4) {
         hist[yuv[y * w + x] >> 3]++;
+        htotal++;
+      }
     let maxBin = 0;
     for (let i = 1; i < 32; i++) if (hist[i] > hist[maxBin]) maxBin = i;
     const bg = 4 + 8 * maxBin;
+    let bg75 = bg, acc75 = 0;
+    const target75 = (htotal * 3) >> 2;
+    for (let i = 0; i < 32; i++) {
+      acc75 += hist[i];
+      if (acc75 >= target75) { bg75 = 4 + 8 * i; break; }
+    }
     detectedBg = bg;
     const day = bg >= 155;
-    const night_cut = Math.max(bg + 20, f.cut >= 210 ? Math.max(bg + 76, f.cut - 48) : Math.max(58, f.cut - 30));
-    const day_cut = f.cut >= 210 ? hudLimit(bg + 14 + ((f.cut - 233) >> 1), 248) : Math.max(80, f.cut + 14);
-    const cut_shift = (f.cut - 233) >> 1;
+    const cut_delta = (f.cut - 180) >> 2;
+    const night_floor = Math.max(bg + 28, Math.min(bg75 + 24, 152));
+    const night_cut = Math.max(night_floor, Math.max(72, f.cut - 22));
+    const day_anchor = Math.max(bg + 10, bg75 + 6);
+    const day_cut = hudLimit(Math.max(bg + 6, day_anchor + cut_delta), 250);
+    const cut_shift = ((f.cut - 180) / 3) | 0;
     const span = w < 320 ? Math.max(10, Math.min(22, (w / 10) | 0)) : Math.max(14, Math.min(26, (w / 22) | 0));
     const dspan = Math.max(7, ((span * 7) / 10) | 0);
     const sigSpan = w < 320 ? 6 : 8;
@@ -334,7 +346,8 @@ function applyExactHudFilter(rgbaSrc, w, h, f) {
         }
         let keep_white = 0;
         if (sat < 96) {
-          const neutral = hudRamp(96 - sat, 0, 38);
+          const blueTint = (!day && b > r + 26) ? (b - r - 26) : 0;
+          const neutral = hudRamp(96 - (sat + blueTint), 0, 38);
           if (!day) {
             const detail_boost = (l >= bg + 36) ? ((ridge * f.detail / 100) | 0) : 0;
             keep_white = (hudRamp(l + detail_boost, night_cut - 18, night_cut + 26) * neutral / 255) | 0;
@@ -375,38 +388,48 @@ function applyExactHudFilter(rgbaSrc, w, h, f) {
               }
             }
             const base_l = l - ridge;
-            if (f.detail > 0 && ridge >= 11 && l >= Math.max(165, f.cut - 60) && (l >= bg + 6 || base_l < bg - 32)) {
+            if (f.detail > 0 && ridge >= 11 && l >= Math.max(165, f.cut - 40) && (l >= bg + 6 || base_l < bg - 32)) {
               line = Math.max(line, (hudRamp(ridge, 11, 34) * f.detail / 100) | 0);
+            }
+            if (line > 0 && y < ((h * 22 / 100) | 0) && ridge < 14) {
+              const skyDamp = hudRamp(y, 0, Math.max(4, (h * 22 / 100) | 0));
+              line = (line * (96 + ((skyDamp * 159) >> 8)) / 255) | 0;
             }
             keep_white = (line * neutral / 255) | 0;
           }
         }
         let keep_green = 0;
         const g_diff = g - r;
-        if (f.green > 0 && g_diff > 18 && g >= 84 && sat > 44 && g - b > -18) {
+        const g_min_diff = day ? 32 : 24, g_min_sat = day ? 56 : 48, g_min_luma = day ? 82 : 158;
+        if (f.green > 0 && g_diff > g_min_diff && g >= g_min_luma && sat > g_min_sat && g - b > -26) {
           const purity = (g_diff * 255 / Math.max(1, g)) | 0;
-          const rg_s = Math.min(hudRamp(g_diff, 18, 54), hudRamp(sat, 44, 86));
-          const pg_s = Math.min(hudRamp(purity, 74, 122), hudRamp(g, 84, 124));
-          const gb_s = hudRamp(g - b, -18, 12);
-          keep_green = ((((Math.min(rg_s, pg_s) * gb_s / 255) | 0) * f.green) / 100) | 0;
+          const rg_s = Math.min(hudRamp(g_diff, g_min_diff, g_min_diff + 42), hudRamp(sat, g_min_sat, g_min_sat + 42));
+          const pg_s = Math.min(hudRamp(purity, day ? 100 : 72, day ? 150 : 120), hudRamp(g, g_min_luma, g_min_luma + 40));
+          const gb_s = hudRamp(g - b, -26, 10);
+          const pastelOk = day ? hudRamp(175 - r, 0, 50) : 255;
+          keep_green = (((((Math.min(rg_s, pg_s) * gb_s / 255) | 0) * pastelOk / 255) | 0) * f.green / 100) | 0;
         }
         let keep_warm = 0;
         const w_diff = r - b;
-        if (f.warm > 0 && w_diff > 30 && r >= 94 && sat > 48 && r - g > -26) {
+        const w_min_diff = day ? 52 : 28, w_min_sat = day ? 64 : 46;
+        if (f.warm > 0 && w_diff > w_min_diff && r >= 92 && sat > w_min_sat && r - g > -28) {
           const purity = (w_diff * 255 / Math.max(1, r)) | 0;
-          const rw_s = Math.min(hudRamp(w_diff, 30, 72), hudRamp(sat, 48, 90));
-          const pw_s = Math.min(hudRamp(purity, 82, 130), hudRamp(r, 94, 136));
-          const rg_s = hudRamp(r - g, -26, 6);
-          keep_warm = ((((Math.min(rw_s, pw_s) * rg_s / 255) | 0) * f.warm) / 100) | 0;
+          const rw_s = Math.min(hudRamp(w_diff, w_min_diff, w_min_diff + 48), hudRamp(sat, w_min_sat, w_min_sat + 46));
+          const pw_s = Math.min(hudRamp(purity, day ? 118 : 78, day ? 168 : 126), hudRamp(r, 92, 136));
+          const rg_s = hudRamp(r - g, -28, 6);
+          const creamOk = day ? hudRamp(148 - b, 0, 48) : 255;
+          keep_warm = (((((Math.min(rw_s, pw_s) * rg_s / 255) | 0) * creamOk / 255) | 0) * f.warm / 100) | 0;
         }
         let keep_blue = 0;
         const b_diff = b - r;
-        if (b_diff > 52 && b >= 136 && sat > 72 && b - g > -4) {
+        const b_min_diff = day ? 62 : 90, b_min_sat = day ? 78 : 96, b_min_val = day ? 132 : 206;
+        if (b_diff > b_min_diff && b >= b_min_val && sat > b_min_sat && b - g > -6 && (day || g >= 146)) {
           const purity = (b_diff * 255 / Math.max(1, b)) | 0;
-          const rb_s = Math.min(hudRamp(b_diff, 52, 98), hudRamp(sat, 72, 114));
-          const pb_s = Math.min(hudRamp(purity, 108, 152), hudRamp(b, 136, 174));
-          const bg_s = hudRamp(b - g, -4, 24);
-          keep_blue = (Math.min(rb_s, pb_s) * bg_s / 255) | 0;
+          const rb_s = Math.min(hudRamp(b_diff, b_min_diff, b_min_diff + 48), hudRamp(sat, b_min_sat, b_min_sat + 44));
+          const pb_s = Math.min(hudRamp(purity, day ? 128 : 112, day ? 174 : 156), hudRamp(b, b_min_val, Math.min(255, b_min_val + 38)));
+          const bg_s = hudRamp(b - g, -6, 22);
+          const skyOk = day ? hudRamp(155 - r, 0, 45) : (y < ((h * 45 / 100) | 0) ? hudRamp(g - 146, 0, 36) : 255);
+          keep_blue = ((((Math.min(rb_s, pb_s) * bg_s / 255) | 0) * skyOk) / 255) | 0;
         }
         let keep_signal = 0;
         const r_diff = r - Math.max(g, b);
@@ -418,8 +441,9 @@ function applyExactHudFilter(rgbaSrc, w, h, f) {
           }
         }
         const y_diff = Math.min(r, g) - b;
-        if (f.warm > 0 && y_diff > 52 && r >= 145 && g >= 110 && Math.abs(r - g) <= 68) {
-          const cand = (Math.min(hudRamp(y_diff, 52, 102), hudRamp(r, 145, 192)) * f.warm / 100) | 0;
+        const y_min_diff = day ? 88 : 52;
+        if (f.warm > 0 && y_diff > y_min_diff && (!day || b < 115) && r >= 140 && g >= 104 && Math.abs(r - g) <= 72) {
+          const cand = (Math.min(hudRamp(y_diff, y_min_diff, y_min_diff + 56), hudRamp(r, 140, 188)) * f.warm / 100) | 0;
           if (cand > 16) {
             const cpeak = spanPeak(x, y, y_diff, sigSpan, sigDspan, sigY);
             if (cpeak >= 22) keep_signal = Math.max(keep_signal, (cand * hudRamp(cpeak, 20, 44) / 255) | 0);
@@ -448,9 +472,9 @@ function applyExactHudFilter(rgbaSrc, w, h, f) {
           const peak = spanPeak(x, y, w_diff, span, dspan, sigW);
           if (peak < 24) keep_warm = (keep_warm * hudRamp(peak, 5, 24) / 255) | 0;
         }
-        if (keep_white > 0 && ridge < 10 && f.cut >= 180) {
+        if (keep_white > 0 && ridge < 12 && f.fade >= 50) {
           const peak = spanPeak(x, y, l, span, dspan, sigL);
-          const p_lo = day ? 12 : 5, p_hi = day ? 28 : 16;
+          const p_lo = day ? 12 : 6, p_hi = day ? 30 : 18;
           if (peak < p_hi) keep_white = (keep_white * hudRamp(peak + ridge, p_lo, p_hi) / 255) | 0;
         }
         const keep = Math.max(keep_white, keep_green, keep_warm, keep_blue, keep_signal);
@@ -1248,7 +1272,7 @@ function renderIpcLog() {
   ).join('') || '<div class="ipc-row" style="color:#58708c">点击中控屏任意按钮或拖动滑块，此处实时显示发往 waze-on-cluster / patchd 的控制报文…</div>';
 }
 
-const PAGE_SIM_VERSION = '0.22.42';
+const PAGE_SIM_VERSION = '0.22.43';
 function applyState(st) {
   if (st && st.simVersion && st.simVersion !== PAGE_SIM_VERSION) {
     location.reload();
