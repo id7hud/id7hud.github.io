@@ -341,7 +341,7 @@ function getPublicState() {
     updateHudPopup(now);
     const previewRemainSec = backend.hud_preview ? Math.max(0, Math.ceil((sim.hudPreviewUntil - now) / 1000)) : 0;
     return {
-        simVersion: '0.22.38',
+        simVersion: '0.22.39',
         backend,
         patch: patchBackend,
         studio: {

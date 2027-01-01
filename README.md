@@ -134,6 +134,6 @@ node server.js
 - 上游项目版权归属：
   - `idrive-apps` 项目：`Copyright (C) 2026 Robert Nisipeanu`，采用 `GPL-3.0-or-later` 协议，其中 `cluster-render` 客户端与 kit 部分采用 `MPL-2.0` 协议，详见 [`LICENSES/MPL-2.0.txt`](LICENSES/MPL-2.0.txt)。
   - `mgu-inputgate` 模块：来自 `robertnisipeanu/idrive7-apps`，采用 `GPL-3.0-or-later` 协议。
-  - `cid_vision` 高德中控车道视觉识别核心：`vision_core.h` 与 `vision_core.cpp` 来自 `idrive7-cockpit-plus`，`Copyright (C) 2026 Hyperionism (ID7 Cockpit+ Contributors)`，采用 `GPL-3.0` 协议。
+  - `cid_vision` 高德中控车道视觉识别模块（`amap_lane_detector.h` / `amap_lane_detector.cpp` / `main.cpp`）：由本项目完全自主独立编写，采用 `GPL-3.0-or-later` 协议。
   - 第三方许可保留在各自原目录：中文字体包 `SIL OFL 1.1`、Roboto 字形 `Apache-2.0`、`qrcodegen` `MIT`、`vsomeip` 接口 `MPL-2.0`、`Intel Media SDK` 头文件 `MIT`。
 - **免责声明**：本软件为个人开源技术研究作品，与 BMW AG 无任何关联。行车期间请勿操作设置菜单，使用本软件所产生的一切风险由使用者自行承担。

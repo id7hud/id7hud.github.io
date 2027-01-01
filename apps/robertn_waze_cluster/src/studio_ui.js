@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 /**
- * studio_ui.js - Cockpit+-inspired dark sapphire/carbon glass widescreen CID UI
+ * studio_ui.js - Dark sapphire/carbon glass widescreen CID UI
  * rendered at 60fps via mgu-render/1 (layer mode over BMW ID7 app area 1812x638).
  *
  * Features:
@@ -996,7 +996,7 @@ class StudioUi {
         ];
     }
 
-    /* Render the full Cockpit+-style dark glass Studio UI onto any Canvas/GpuRecorder surface. */
+    /* Render the dark glass Studio UI onto any Canvas/GpuRecorder surface. */
     renderTo(cv) {
         const W = this.w, H = this.h;
         this._hits = [];
@@ -1012,14 +1012,14 @@ class StudioUi {
         cv.fillGradV(0, 0, W, H, C.bgTop, C.bgBot);
         cv.fillGradH(0, 0, W, 3, '#1f6feb', '#ff4d45');
 
-        // 2. Left Navigation Rail (Cockpit+ style)
+        // 2. Left Navigation Rail
         cv.fillGradV(0, 3, RAIL_W, H - 3, C.railTop, C.railBot);
         cv.fillRect(RAIL_W, 0, 1, H, C.border);
 
         // Brand header + live connection badge
         txt(this._tr('iDrive-Apps HUD Mod', '基于iDrive-Apps开源版修改'), 18, 16, 20, C.ink, { font: 'bold' });
         txt('小白学摄影：370276346', 18, 43, 15, C.aqua, { font: 'label' });
-        txt('版本 v0.12.49 · woc 0.22.38', 18, 64, 14, C.muted, { font: 'label' });
+        txt('版本 v0.12.50 · woc 0.22.39', 18, 64, 14, C.muted, { font: 'label' });
 
         const linked = this._control.connectedRender();
         const badgeCol = linked ? C.green : (this._control.render.link === 'down' ? C.amber : C.red);

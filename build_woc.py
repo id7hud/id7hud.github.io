@@ -53,7 +53,7 @@ common_flags = [
     '-O2', '-DNDEBUG', '-fvisibility=hidden',
     '-ffunction-sections', '-fdata-sections', '-Wl,--gc-sections',
     '-Wl,--dynamic-linker=/lib/ld-linux-x86-64.so.2', '-s',
-    '-pthread', '-DWOC_VERSION="0.22.38"',
+    '-pthread', '-DWOC_VERSION="0.22.39"',
     *fields('CPPFLAGS'),
     '-isystem', '../cluster-render/dcsm/third_party/vsomeip/interface',
 ]
@@ -167,7 +167,7 @@ vision_cmd = [
     '-pthread',
     *cxx_inc,
     str(WOC / 'cid_vision' / 'main.cpp'),
-    str(WOC / 'cid_vision' / 'vision_core.cpp'),
+    str(WOC / 'cid_vision' / 'amap_lane_detector.cpp'),
     '-x', 'none',
     str(SYSROOT / 'usr/lib/x86_64-linux-gnu/libstdc++.so.6'),
     str(SYSROOT / 'usr/lib/x86_64-linux-gnu/libgcc_s.so.1'),
