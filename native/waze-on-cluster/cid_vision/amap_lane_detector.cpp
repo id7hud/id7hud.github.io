@@ -103,17 +103,15 @@ struct CardSpan {
     BgStats bg;
 };
 
-/* Find the longest horizontally uniform card strip inside [rx0..rx1] on row yTop,
- * then verify the same color continues on row yBot (handles both full-width and
- * narrower split-screen / full-screen CarPlay cards without mixing outside map pixels!). */
-CardSpan findCardSpan(const uint8_t *frame, uint32_t fw, uint32_t fh, PixelFormat fmt,
-                      uint32_t rx0, uint32_t rx1, uint32_t yTop, uint32_t yBot) {
-    CardSpan best{0, 0, {{0, 0, 0}, 0, 999.0f, false}};
-    if (rx1 <= rx0 + 180 || yBot >= fh) return best;
+/* Find all horizontally uniform card strips (>= 180px) inside [rx0..rx1] on row yTop,
+ * verifying the same color continues on row yBot (prevents an empty flat map area next to
+ * a turn card from shadowing the actual card span!). */
+std::vector<CardSpan> findCardSpans(const uint8_t *frame, uint32_t fw, uint32_t fh, PixelFormat fmt,
+                                    uint32_t rx0, uint32_t rx1, uint32_t yTop, uint32_t yBot) {
+    std::vector<CardSpan> spans;
+    if (rx1 <= rx0 + 180 || yBot >= fh) return spans;
 
-    /* Scan along yTop in 4px steps for contiguous low-gradient horizontal segments */
     uint32_t x = rx0;
-    uint32_t bestX0 = 0, bestX1 = 0;
     while (x + 180 <= rx1) {
         const Rgb seed = readPx(frame, fw, x, yTop, fmt);
         const int sLum = lumaOf(seed);
@@ -122,7 +120,7 @@ CardSpan findCardSpan(const uint8_t *frame, uint32_t fw, uint32_t fh, PixelForma
         int bad = 0;
         while (ex < rx1) {
             const Rgb p = readPx(frame, fw, ex, yTop, fmt);
-            if (colorDist(p, seed) <= 26) {
+            if (colorDist(p, seed) <= 16) {
                 bad = 0;
             } else {
                 if (++bad >= 3) break;
@@ -130,20 +128,15 @@ CardSpan findCardSpan(const uint8_t *frame, uint32_t fw, uint32_t fh, PixelForma
             ex += 4;
         }
         const uint32_t runEnd = (ex > (uint32_t)(bad * 4)) ? (ex - bad * 4) : x;
-        if (runEnd - x > bestX1 - bestX0) {
-            bestX0 = x;
-            bestX1 = runEnd;
+        if (runEnd > x + 180) {
+            const BgStats bg = sampleStripBg(frame, fw, fh, fmt, x + 10, runEnd - 10, yTop, yBot);
+            if (bg.valid) {
+                spans.push_back({x, runEnd, bg});
+            }
         }
         x = std::max(x + 8, ex);
     }
-
-    if (bestX1 <= bestX0 + 180) return best;
-    const BgStats bg = sampleStripBg(frame, fw, fh, fmt, bestX0 + 10, bestX1 - 10, yTop, yBot);
-    if (!bg.valid) return best;
-    best.x0 = bestX0;
-    best.x1 = bestX1;
-    best.bg = bg;
-    return best;
+    return spans;
 }
 struct ColumnRun {
     uint32_t x0, x1;
@@ -184,7 +177,7 @@ LaneGlyph classifyGlyph(const std::vector<uint8_t> &fgMask, uint32_t mw, uint32_
     int upperTwoStemRows = 0;
     int botLeftInk = 0, botCenterInk = 0, botRightInk = 0;
     int leftHalfInk = 0, rightHalfInk = 0;
-    int botMaxRowW = 0;
+    int topMaxRowW = 0, botMaxRowW = 0, topTipW = 0;
     int midLeftWingInk = 0, midRightWingInk = 0;
 
     for (uint32_t ly = 0; ly < gh; ly++) {
@@ -218,6 +211,8 @@ LaneGlyph classifyGlyph(const std::vector<uint8_t> &fgMask, uint32_t mw, uint32_
                 inRun = false;
             }
         }
+        if (ly < (gh * 12) / 100 && rowCnt > topTipW) topTipW = rowCnt;
+        if (ly < (gh * 40) / 100 && rowCnt > topMaxRowW) topMaxRowW = rowCnt;
         if (ly >= (gh * 55) / 100 && rowCnt > botMaxRowW) botMaxRowW = rowCnt;
         if (runsOnRow >= 3) multiRunRows++;
         if (runsOnRow == 2 && firstX < gw / 3 && lastX >= (gw * 2) / 3) {
@@ -241,13 +236,15 @@ LaneGlyph classifyGlyph(const std::vector<uint8_t> &fgMask, uint32_t mw, uint32_
         return g;
     }
 
-    /* 3. Pure Straight Arrow: symmetric vertical stem in lower half + pointed head at top */
+    /* 3. Pure Straight Arrow: symmetric vertical stem in lower half + wider pointed arrowhead at top.
+     *    Require topMaxRowW >= botMaxRowW * 1.45 so plain digits like '1' or bars '|' never match S! */
     const float lrSym = totalInk > 0 ? (float)std::abs(leftHalfInk - rightHalfInk) / (float)totalInk : 1.0f;
     const float midBandArea = (float)std::max<uint32_t>(1, ((gh * 36) / 100) * ((gw * 28) / 100));
     const float midLeftDen = (float)midLeftWingInk / midBandArea;
     const float midRightDen = (float)midRightWingInk / midBandArea;
+    const bool hasPointedHead = (topMaxRowW >= (int)(botMaxRowW * 1.45f) && topTipW < topMaxRowW);
 
-    if (aspect < 0.68f && lrSym < 0.18f && botMaxRowW <= (int)(gw * 0.46f) &&
+    if (hasPointedHead && aspect < 0.68f && lrSym < 0.18f && botMaxRowW <= (int)(gw * 0.46f) &&
         d[0][1] > 0.25f && d[1][1] > 0.25f && d[2][1] > 0.22f &&
         midLeftDen < 0.14f && midRightDen < 0.14f) {
         g.dirs = "S";
@@ -308,7 +305,7 @@ LaneGlyph classifyGlyph(const std::vector<uint8_t> &fgMask, uint32_t mw, uint32_
             hasR = true;
         }
         else {
-            if (topTipDen >= 0.16f && d[1][1] >= 0.18f) hasS = true;
+            if (hasPointedHead && topTipDen >= 0.16f && d[1][1] >= 0.18f) hasS = true;
             if (strongLeftArm) hasL = true;
             if (strongRightArm) hasR = true;
             if (hasS && hasL && !hasR && rightTrunk && d[2][1] < 0.16f) hasS = false;
@@ -328,6 +325,7 @@ struct StripCandidate {
     bool ok = false;
     float score = 0.0f;
     uint32_t bx0 = 0, by0 = 0, bx1 = 0, by1 = 0;
+    int dividerCnt = 0;
     BgStats bg{};
     std::vector<ColumnRun> runs;
     std::vector<uint8_t> fgMask;
@@ -344,16 +342,17 @@ StripCandidate findLaneStripInRoi(const uint8_t *frame, uint32_t fw, uint32_t fh
     const uint32_t ry1 = std::min(fh, (uint32_t)(fh * roi.y1));
     if (rx1 <= rx0 + 120 || ry1 <= ry0 + 48) return best;
 
-    /* Slide candidate strip bands vertically (lane row height on 1920x720 is ~34..78 px) */
-    const uint32_t stripHeights[3] = {44, 56, 70};
-    for (int hi = 0; hi < 3; hi++) {
+    /* Slide candidate strip bands vertically (Amap lane rows on 720p are 42..60 px tall;
+     * never 70px huge turn-distance headline rows!) */
+    const uint32_t stripHeights[2] = {44, 58};
+    for (int hi = 0; hi < 2; hi++) {
         const uint32_t sh = stripHeights[hi];
         if (ry0 + sh + 6 >= ry1) continue;
         for (uint32_t y0 = ry0; y0 + sh + 6 < ry1; y0 += 8) {
             const uint32_t y1 = y0 + sh;
-            /* Locate the uniform card strip horizontally inside [rx0..rx1] first! */
-            const CardSpan span = findCardSpan(frame, fw, fh, fmt, rx0, rx1, y0, y1);
-            if (!span.bg.valid) continue;
+            /* Inspect every uniform card strip horizontally inside [rx0..rx1] */
+            const auto spans = findCardSpans(frame, fw, fh, fmt, rx0, rx1, y0, y1);
+            for (const auto &span : spans) {
             const BgStats &bg = span.bg;
             const uint32_t sxLeft = span.x0 + 6;
             const uint32_t sxRight = span.x1 - 6;
@@ -415,7 +414,7 @@ StripCandidate findLaneStripInRoi(const uint8_t *frame, uint32_t fw, uint32_t fh
                 if (gy1 <= gy0 + 12) continue;
                 std::sort(lumas.begin(), lumas.end());
                 const int p85 = lumas[(lumas.size() * 85) / 100];
-                const bool isDiv = (rw <= 4 && (gy1 - gy0) >= (ih * 45) / 100);
+                const bool isDiv = (rw <= 5 && (gy1 - gy0) >= (ih * 45) / 100);
                 rawRuns.push_back({sx0, sx1, gy0, gy1, inkSum, p85, isDiv});
             }
 
@@ -426,7 +425,7 @@ StripCandidate findLaneStripInRoi(const uint8_t *frame, uint32_t fw, uint32_t fh
                 if (r.isDivider) { dividerCnt++; continue; }
                 const uint32_t rw = r.x1 - r.x0;
                 const uint32_t rh = r.y1 - r.y0;
-                if (rw >= 6 && rw <= 62 && rh >= 16 && rh <= ih - 2) {
+                if (rw >= 6 && rw <= 54 && rh >= 16 && rh <= 44 && rh <= ih - 2) {
                     glyphs.push_back(r);
                 }
             }
@@ -457,49 +456,78 @@ StripCandidate findLaneStripInRoi(const uint8_t *frame, uint32_t fw, uint32_t fh
             }
             if (cluster.size() < 2 || cluster.size() > 7) continue;
 
-            /* Verify clean background flanks on both sides of the arrow cluster */
+            /* Verify clean background flanks AND horizontal centering inside the turn card!
+             * Turn-card distance ("1.5 公里") & street-name ("进入 晨晖大桥") text lines are
+             * ALWAYS left-aligned, whereas Amap lane guidance strips are ALWAYS centered! */
             const uint32_t cx0 = cluster.front().x0;
             const uint32_t cx1 = cluster.back().x1;
             const uint32_t cw = cx1 - cx0;
             if (cw < 40 || cw > (uint32_t)(iw * 0.85f)) continue;
-            if (cx0 < 10 || cx1 + 10 > iw) continue;
+            if (cx0 < 14 || cx1 + 14 > iw) continue;
+            const float clusterMid = 0.5f * (float)(cx0 + cx1);
+            const float cardMid = 0.5f * (float)iw;
+            if (std::fabs(clusterMid - cardMid) > (float)iw * 0.16f) continue;
 
-            /* Verify at least one bright recommended arrow exists (luma >= bg + 55) */
+            /* Count dividers specifically inside/adjacent to the winning cluster */
+            int clusterDivs = 0;
+            for (const auto &r : rawRuns) {
+                if (r.isDivider && r.x1 + 12 >= cx0 && r.x0 <= cx1 + 12) clusterDivs++;
+            }
+
+            /* Verify at least one bright recommended arrow exists (luma >= bg + 42) */
             int bestP85 = 0;
             for (const auto &g : cluster) {
                 if (g.p85Luma > bestP85) bestP85 = g.p85Luma;
             }
-            if (bestP85 < bg.luma + 55) continue;
+            if (bestP85 < bg.luma + 42) continue;
 
-            /* Score candidate: favor clean low-spread card bg, strong contrast, dividers, and tight alignment */
-            float score = (float)cluster.size() * 14.0f
-                        + (float)std::min(dividerCnt, 6) * 8.0f
-                        + (float)(bestP85 - bg.luma) * 0.25f
+            /* Pre-classify glyphs inside candidate to reject non-lane text headers (e.g. "1.5 公里" / "进入 晨晖大桥")!
+             * Require EITHER >= 2 real directional arrows (and classified >= unclassified)
+             * OR >= 2 vertical dashed lane dividers separating uniform lane icons (e.g. all-可变车道)! */
+            const uint32_t shift = (cx0 > 10 ? cx0 - 10 : 0);
+            const uint32_t candMw = std::min(iw, cx1 + 10) - shift;
+            std::vector<uint8_t> candMask((size_t)candMw * ih, 0);
+            for (uint32_t y = 0; y < ih; y++) {
+                std::memcpy(&candMask[(size_t)y * candMw], &mask[(size_t)y * iw + shift], candMw);
+            }
+            int clsCnt = 0, unclsCnt = 0;
+            for (const auto &r : cluster) {
+                ColumnRun rr = r;
+                rr.x0 -= shift;
+                rr.x1 -= shift;
+                const LaneGlyph lg = classifyGlyph(candMask, candMw, ih, rr, bestP85);
+                if (lg.unclassified) unclsCnt++; else clsCnt++;
+            }
+            const bool validArrows = (clsCnt >= 2 && clsCnt >= unclsCnt);
+            const bool validDividedVars = (clusterDivs >= 2 && (int)cluster.size() >= 2 && unclsCnt >= 1);
+            if (!validArrows && !validDividedVars) continue;
+
+            /* Score candidate: favor clean low-spread card bg, real directional arrows, dividers & tight centering */
+            float score = (float)clsCnt * 18.0f
+                        + (float)std::min(clusterDivs, 6) * 12.0f
+                        + (float)cluster.size() * 6.0f
+                        + (float)(bestP85 - bg.luma) * 0.20f
                         - bg.spread * 1.8f;
 
             if (score > best.score) {
                 best.ok = true;
                 best.score = score;
-                best.bx0 = sxLeft + (cx0 > 10 ? cx0 - 10 : 0);
-                best.bx1 = std::min(sxRight, sxLeft + cx1 + 10);
+                best.bx0 = sxLeft + shift;
+                best.bx1 = sxLeft + shift + candMw;
                 best.by0 = iy0;
                 best.by1 = iy1;
+                best.dividerCnt = clusterDivs;
                 best.bg = bg;
                 best.runs = cluster;
                 for (auto &r : best.runs) {
-                    const uint32_t shift = (cx0 > 10 ? cx0 - 10 : 0);
                     r.x0 -= shift;
                     r.x1 -= shift;
                 }
-                best.mw = best.bx1 - best.bx0;
-                best.mh = best.by1 - best.by0;
-                best.fgMask.assign((size_t)best.mw * best.mh, 0);
-                const uint32_t shift = (cx0 > 10 ? cx0 - 10 : 0);
-                for (uint32_t y = 0; y < best.mh; y++) {
-                    std::memcpy(&best.fgMask[(size_t)y * best.mw],
-                                &mask[(size_t)y * iw + shift], best.mw);
-                }
+                best.mw = candMw;
+                best.mh = ih;
+                best.fgMask = std::move(candMask);
             }
+            }  // for span
         }
     }
     return best;
@@ -553,10 +581,12 @@ DetectionResult AmapLaneDetector::detect(const uint8_t *frame, uint32_t fw, uint
     DetectionResult res;
     if (!frame || fw < 320 || fh < 180) return res;
 
-    /* Search CarPlay Split-Screen Dashboard (top-right) and Full-Screen (top-left) cards */
+    /* Strict lane-strip ROIs (skip turn-card headline text rows above!)
+     * - split_right: lighter bottom lane sub-bar of CarPlay Split-Screen top-right card (y=38%..56%)
+     * - full_left:   bottom lane strip of CarPlay Full-Screen top-left turn card (y=26.5%..44%) */
     static const Roi kRois[2] = {
-        {"split_right", 0.46f, 0.08f, 0.96f, 0.56f},
-        {"full_left",   0.05f, 0.04f, 0.64f, 0.44f},
+        {"split_right", 0.46f, 0.38f, 0.96f, 0.56f},
+        {"full_left",   0.05f, 0.265f, 0.52f, 0.44f},
     };
 
     StripCandidate winner;
