@@ -74,7 +74,7 @@ void define_keys(cld::Config *cfg)
     cfg->define("hud_show_eta", "1");
     cfg->define("hud_show_lanes", "1");
     cfg->define("hud_lanes_anchor", "0");
-    cfg->define("hud_lanes_style", "0");
+    cfg->define("hud_lanes_style", "1");
     cfg->define("hud_card_plate", "0");
     cfg->define("hud_card_size", "100");
     cfg->define("hud_card_x", "-80");

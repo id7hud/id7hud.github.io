@@ -551,13 +551,13 @@ LaneCutout extractCutout(const uint8_t *frame, uint32_t fw, uint32_t fh,
             const int cd = colorDist(p, cand.bg.mean);
             const int strength = std::max(dl, (cd * 190) >> 8);
             int a = 0;
-            if (strength > 14) {
-                a = std::min(255, ((strength - 14) * 255) / 34);
+            if (strength > 18) {
+                a = std::min(255, ((strength - 18) * 255) / 30);
             }
             const size_t o = ((size_t)y * w + x) * 4;
             if (a > 0) {
-                /* Lift foreground brightness slightly so dim gray lanes stay readable on HUD */
-                const int boost = (lum < 175) ? 40 : 12;
+                /* Preserve bright white active arrows crisp & boost dim gray lanes slightly for HUD readability */
+                const int boost = (lum < 175) ? 46 : 16;
                 out.rgba[o + 0] = clampU8((int)p.r + boost);
                 out.rgba[o + 1] = clampU8((int)p.g + boost);
                 out.rgba[o + 2] = clampU8((int)p.b + boost);

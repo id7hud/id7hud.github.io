@@ -321,7 +321,11 @@ public:
             if (get_long("hud_show_eta", &val) && (val == 0 || val == 1)) { handled = true; feeds_->set_hud_show_eta(val == 1); }
             if (get_long("hud_show_lanes", &val) && (val == 0 || val == 1)) { handled = true; feeds_->set_hud_show_lanes(val == 1); }
             if (get_long("hud_lanes_anchor", &val) && (val == 0 || val == 1)) { handled = true; feeds_->set_hud_lanes_anchor((unsigned)val); }
-            if (get_long("hud_lanes_style", &val) && (val == 0 || val == 1)) { handled = true; feeds_->set_hud_lanes_style((unsigned)val); }
+            if (get_long("hud_lanes_style", &val) && (val == 0 || val == 1)) {
+                handled = true;
+                feeds_->set_hud_lanes_style((unsigned)val);
+                log_info("hud: lane arrows style = %s", val ? "amap_raw" : "vector");
+            }
             if (get_long("hud_card_plate", &val) && (val == 0 || val == 1)) { handled = true; feeds_->set_hud_card_plate(val == 1); }
             if (get_long("hud_card_size", &val) && val >= 75 && val <= 150) { handled = true; feeds_->set_hud_card_size((unsigned)val); }
             if (msg.count("hud_card_x") || msg.count("hud_card_y")) {
@@ -1058,6 +1062,8 @@ int serve(Config cfg)
         server.tick(now, guided && guidance.guiding() == 1);
         feed.set_bmw_route(guided && guidance.bmw_route());
         feed.set_nav_guiding(guiding_now, now);
+        const bool studio_open = (control.owner_fd() >= 0);
+        const bool preview_on = feed.hud_preview_on();
         if (!guiding_now || (!id8 && alt_state != AltScreen::Connected)) {
             if (nav_stopped_ms < 0)
                 nav_stopped_ms = now;
@@ -1067,22 +1073,22 @@ int serve(Config cfg)
             }
         } else {
             nav_stopped_ms = -1;
-            if (!feed.maneuver().lanes.empty() && !seen_native_lanes) {
+            /* Never let Settings HUD 20s preview mock lanes poison seen_native_lanes! */
+            if (!preview_on && !studio_open && !feed.maneuver().lanes.empty() && !seen_native_lanes) {
                 seen_native_lanes = true;
                 log_info("guidance: native CarPlay/SOMEIP lanes active; CID vision kept dormant for this navigation");
             }
         }
         /* Strict CID vision gate: ONLY capture while CarPlay (Amap) is actively navigating
-         * (never idle, never BMW native nav, never while Studio Settings UI is open on CID,
+         * (never idle, never BMW native nav, never while Studio Settings UI / HUD preview is open,
          * and only when approaching an intersection where Amap shows a lane strip). */
         const int vision_dist_m = maneuver_distance_m(feed.maneuver());
         const int vision_trig_m = feed.hud_trigger_m() + 200;
         const int vision_max_m = vision_trig_m > 800 ? vision_trig_m : 800;
         const bool near_junction = (vision_dist_m >= 0 && vision_dist_m <= vision_max_m);
-        const bool studio_open = (control.owner_fd() >= 0);
         const bool carplay_guiding = guided && guidance.guiding() == 1 &&
                                      guidance.provider() == 1 && !guidance.bmw_route();
-        const bool want_vision = !id8 && carplay_guiding && !studio_open && near_junction &&
+        const bool want_vision = !id8 && carplay_guiding && !studio_open && !preview_on && near_junction &&
                                  !seen_native_lanes && feed.hud_enabled_on() &&
                                  feed.hud_show_lanes_on() && feed.maneuver().lanes.empty();
         const std::string turn_key = std::to_string((int)feed.maneuver().kind) + "|" + feed.maneuver().road;

@@ -810,12 +810,12 @@ class StudioUi {
                 {
                     id: 'hud_lanes_style', type: 'pills',
                     label: this._tr('Lane Arrows Style', '车道箭头显示样式'),
-                    sub: this._tr('Vector = sharpest HUD arrows (auto raw fallback for special Amap lanes) · Raw = direct Amap cutout', '矢量重绘最锐利清晰（遇高德可变车道自动兜底原图）· 高德原图保留原生图标'),
+                    sub: this._tr('Amap Raw = 100% accurate native Amap arrows & variable lanes (recommended) · Vector = redrawn arrows', '高德原图100%还原高德箭头与可变车道（推荐）· 矢量重绘为简化箭头'),
                     enabled: cfgOk && showLanes,
-                    value: c.hudLanesStyle() || 'vector',
+                    value: c.hudLanesStyle() || 'raw',
                     options: [
-                        { v: 'vector', l: this._tr('Vector', '矢量重绘') },
                         { v: 'raw',    l: this._tr('Amap Raw', '高德原图') },
+                        { v: 'vector', l: this._tr('Vector', '矢量重绘') },
                     ],
                     onSet: (v) => c.setHudLanesStyle(v),
                 },
@@ -1019,7 +1019,7 @@ class StudioUi {
         // Brand header + live connection badge
         txt(this._tr('iDrive-Apps HUD Mod', '基于iDrive-Apps开源版修改'), 18, 16, 20, C.ink, { font: 'bold' });
         txt('小白学摄影：370276346', 18, 43, 15, C.aqua, { font: 'label' });
-        txt('版本 v0.12.52 · woc 0.22.41', 18, 64, 14, C.muted, { font: 'label' });
+        txt('版本 v0.12.53 · woc 0.22.42', 18, 64, 14, C.muted, { font: 'label' });
 
         const linked = this._control.connectedRender();
         const badgeCol = linked ? C.green : (this._control.render.link === 'down' ? C.amber : C.red);

@@ -172,7 +172,7 @@ struct FeedConfig {
     bool hud_show_eta = true;
     bool hud_show_lanes = true;
     unsigned hud_lanes_anchor = 0; /* 0 bottom-right below map, 1 top-left under main arrow */
-    unsigned hud_lanes_style = 0;  /* 0 vector redraw (default), 1 raw Amap CID cutout */
+    unsigned hud_lanes_style = 1;  /* 1 raw Amap CID cutout (default, 100% accurate), 0 vector redraw */
     bool hud_card_plate = false;   /* 0 transparent floating, 1 dark glass plate */
     unsigned hud_card_size = 100;  /* legacy compat */
     int hud_card_x = -80, hud_card_y = 20;
@@ -246,7 +246,7 @@ struct FeedStatus {
     bool hud_show_eta = true;
     bool hud_show_lanes = true;
     unsigned hud_lanes_anchor = 0; /* 0 bottom-right below map, 1 top-left under main arrow */
-    unsigned hud_lanes_style = 0;  /* 0 vector redraw (default), 1 raw Amap CID cutout */
+    unsigned hud_lanes_style = 1;  /* 1 raw Amap CID cutout (default, 100% accurate), 0 vector redraw */
     bool hud_card_plate = false;
     unsigned hud_card_size = 100;
     int hud_card_x = 0, hud_card_y = 0;
