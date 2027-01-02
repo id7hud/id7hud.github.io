@@ -1019,7 +1019,7 @@ class StudioUi {
         // Brand header + live connection badge
         txt(this._tr('iDrive-Apps HUD Mod', '基于iDrive-Apps开源版修改'), 18, 16, 20, C.ink, { font: 'bold' });
         txt('小白学摄影：370276346', 18, 43, 15, C.aqua, { font: 'label' });
-        txt('版本 v0.12.55 · woc 0.22.44', 18, 64, 14, C.muted, { font: 'label' });
+        txt('版本 v0.12.56 · woc 0.22.45', 18, 64, 14, C.muted, { font: 'label' });
 
         const linked = this._control.connectedRender();
         const badgeCol = linked ? C.green : (this._control.render.link === 'down' ? C.amber : C.red);
@@ -1383,12 +1383,13 @@ class StudioUi {
         const bgBot = c.hudSliderValue('hud_bg_bottom');
         const fadePct = bgMode === 'off' ? 0 : (bgFade == null ? 100 : bgFade);
 
-        // Adjustable top & bottom reserved strips for HUD map
+        // Adjustable top & bottom reserved strips for HUD map (exact 800x480 proportional mapping)
+        const hudSx = vw / 800, hudSy = vh / 480;
         const ceilPx = clamp(c.hudSliderValue('hud_ceil_y') == null ? 80 : c.hudSliderValue('hud_ceil_y'), 0, 240);
         const floorPx = clamp(c.hudSliderValue('hud_floor_y') == null ? 90 : c.hudSliderValue('hud_floor_y'), 0, 200);
-        let mapTopY = vy + Math.round(vh * ceilPx / 480);
-        let mapFloorY = vy + vh - Math.round(vh * floorPx / 480) - 4;
-        const minBandPx = Math.round(vh * 120 / 480);
+        let mapTopY = vy + Math.round(ceilPx * hudSy);
+        let mapFloorY = vy + vh - Math.round(floorPx * hudSy);
+        const minBandPx = Math.round(120 * hudSy);
         if (mapTopY + minBandPx > mapFloorY) mapTopY = Math.max(vy, mapFloorY - minBandPx);
         if (ceilPx > 0) {
             cv.line(cardX + 10, mapTopY, cardX + vw - 10, mapTopY, 1, '#244162');
@@ -1396,24 +1397,32 @@ class StudioUi {
         if (floorPx > 0) {
             cv.line(cardX + 10, mapFloorY, cardX + vw - 10, mapFloorY, 1, '#244162');
         }
-        const speedY = vy + Math.round(vh * 0.80);
-        txt('57 km/h', cardX + 26, speedY, 16, '#ff6d59', { font: 'bold' });
+        // Real-car G38 HUD calibrated stock limit (60) + digital speed (58 km/h)
+        const limX = cardX + Math.round(132 * hudSx), limY = vy + Math.round(360 * hudSy);
+        cv.strokeRoundRect(limX - 11, limY - 11, 22, 22, 11, 2, '#ff4d45');
+        txt('60', limX, limY - 7, 11, '#eef5ff', { align: 'center', font: 'bold' });
+        txt('58 km/h', cardX + Math.round(215 * hudSx), limY - 9, 15, '#ff6d59', { font: 'bold' });
 
-        // Simulated HUD Map area (strictly clamped within [mapTopY, mapFloorY])
+        // Simulated HUD Map area (exact 1:1 map_feed.cpp quad(800,480) scaled to preview viewport)
         if (mapMode !== 'card_only') {
             const wpct = c.hudSizeStep() != null ? (30 + c.hudSizeStep() * 5) : 57;
-            const fullMw = Math.round((vw - 36) * clamp(wpct, 30, 85) / 100);
-            const mh = Math.min(Math.max(24, mapFloorY - mapTopY), Math.round(fullMw * 0.44));
+            let fullMw = Math.round(vw * clamp(wpct, 30, 85) / 100);
+            let mh = Math.round(fullMw * (480 / 1088) * (hudSy / hudSx));
+            const bandH = Math.max(24, mapFloorY - mapTopY);
+            if (mh > bandH) {
+                mh = bandH;
+                fullMw = Math.round(mh * (1088 / 480) * (hudSx / hudSy));
+            }
             const cropL = clamp(c.hudSliderValue('hud_crop_left') == null ? 24 : c.hudSliderValue('hud_crop_left'), 0, 45);
             let cropR = clamp(c.hudSliderValue('hud_crop_right') == null ? 0 : c.hudSliderValue('hud_crop_right'), 0, 45);
             if (cropL + cropR > 65) cropR = 65 - cropL;
             const cutL = Math.round(fullMw * cropL / 100);
-            const mw = Math.max(48, Math.round(fullMw * (100 - cropL - cropR) / 100));
+            const mw = Math.max(36, Math.round(fullMw * (100 - cropL - cropR) / 100));
             const off = c.hudOffset() || [0, 0];
-            const fullMx = Math.round(cardX + (vw - fullMw) / 2 + off[0] * 0.25);
-            const mx = clamp(fullMx + cutL, cardX + 10, cardX + vw - mw - 10);
+            const fullMx = Math.round(cardX + (vw - fullMw) / 2 + off[0] * hudSx);
+            const mx = clamp(fullMx + cutL, cardX + 2, cardX + vw - mw - 2);
             const baseMy = clamp(Math.round(vy + (vh - mh) / 2), mapTopY, mapFloorY - mh);
-            const my = clamp(Math.round(baseMy + off[1] * 0.25), mapTopY, mapFloorY - mh);
+            const my = clamp(Math.round(baseMy + off[1] * hudSy), mapTopY, mapFloorY - mh);
             // Background opacity decreases as fadePct approaches 100%
             const bgAlpha = Math.round((100 - fadePct) * 1.9);
             if (bgAlpha > 6) {
@@ -1453,15 +1462,15 @@ class StudioUi {
             const aSc = clamp((c.hudSliderValue('hud_arrow_size') || 115) / 100, 0.75, 2.0);
             const rSc = clamp((c.hudSliderValue('hud_road_size') || 100) / 100, 0.75, 1.5);
             const eSc = clamp((c.hudSliderValue('hud_eta_size') || 100) / 100, 0.75, 1.5);
-            const barCx = cardX + vw / 2 + cOff[0] * (vw / 800);
-            const barCy = vy + 40 + cOff[1] * (vh / 480);
-            let laneAnchorX = Math.round(barCx + (swap ? -16 : -148) - 22);
-            let laneAnchorY = Math.round(barCy + 28);
+            const barCx = cardX + vw / 2 + cOff[0] * hudSx;
+            const barCy = vy + Math.round(128 * hudSy) + cOff[1] * hudSy;
+            let laneAnchorX = Math.round(barCx + (swap ? -20 : -182) * hudSx - 20);
+            let laneAnchorY = Math.round(barCy + 24);
 
             if (showA) {
-                const aw = Math.round(48 * aSc), ah = Math.round(48 * aSc);
-                const acx = clamp(Math.round(barCx + (swap ? -16 : -148) + aOff[0] * (vw / 800)), cardX + aw / 2 + 4, cardX + vw - aw / 2 - 4);
-                const acy = clamp(Math.round(barCy + aOff[1] * (vh / 480)), vy + ah / 2 + 4, vy + vh - ah / 2 - 4);
+                const aw = Math.round(76 * hudSx * aSc), ah = Math.round(76 * hudSy * aSc);
+                const acx = clamp(Math.round(barCx + (swap ? -20 : -182) * hudSx + aOff[0] * hudSx), cardX + aw / 2 + 2, cardX + vw - aw / 2 - 2);
+                const acy = clamp(Math.round(barCy + aOff[1] * hudSy), vy + ah / 2 + 2, vy + vh - ah / 2 - 2);
                 laneAnchorX = acx - Math.round(aw / 2) + 2;
                 laneAnchorY = Math.max(laneAnchorY, acy + Math.round(ah / 2) + 4);
                 if (darkPlate) {
@@ -1483,9 +1492,9 @@ class StudioUi {
             }
 
             if (showR) {
-                const rw = Math.round(148 * rSc), rh = Math.round(48 * rSc);
-                const rcx = clamp(Math.round(barCx + (swap ? 96 : -34) + rOff[0] * (vw / 800)), cardX + rw / 2 + 4, cardX + vw - rw / 2 - 4);
-                const rcy = clamp(Math.round(barCy + rOff[1] * (vh / 480)), vy + rh / 2 + 4, vy + vh - rh / 2 - 4);
+                const rw = Math.round(196 * hudSx * rSc), rh = Math.round(64 * hudSy * rSc);
+                const rcx = clamp(Math.round(barCx + (swap ? 122 : -40) * hudSx + rOff[0] * hudSx), cardX + rw / 2 + 2, cardX + vw - rw / 2 - 2);
+                const rcy = clamp(Math.round(barCy + rOff[1] * hudSy), vy + rh / 2 + 2, vy + vh - rh / 2 - 2);
                 laneAnchorY = Math.max(laneAnchorY, rcy + Math.round(rh / 2) + 4);
                 if (darkPlate) {
                     cv.roundRect(rcx - rw / 2, rcy - rh / 2, rw, rh, 8, [14, 18, 28, 215]);
@@ -1534,9 +1543,9 @@ class StudioUi {
             }
 
             if (showE) {
-                const ew = Math.round(126 * eSc), eh = Math.round(50 * eSc);
-                const ecx = clamp(Math.round(barCx + (swap ? -114 : 114) + eOff[0] * (vw / 800)), cardX + ew / 2 + 4, cardX + vw - ew / 2 - 4);
-                const ecy = clamp(Math.round(barCy + eOff[1] * (vh / 480)), vy + eh / 2 + 4, vy + vh - eh / 2 - 4);
+                const ew = Math.round(224 * hudSx * eSc), eh = Math.round(64 * hudSy * eSc);
+                const ecx = clamp(Math.round(barCx + (swap ? -142 : 142) * hudSx + eOff[0] * hudSx), cardX + ew / 2 + 2, cardX + vw - ew / 2 - 2);
+                const ecy = clamp(Math.round(barCy + eOff[1] * hudSy), vy + eh / 2 + 2, vy + vh - eh / 2 - 2);
                 if (darkPlate) {
                     cv.roundRect(ecx - ew / 2, ecy - eh / 2, ew, eh, 8, [14, 18, 28, 215]);
                     cv.strokeRoundRect(ecx - ew / 2, ecy - eh / 2, ew, eh, 8, 1, '#2d435e');

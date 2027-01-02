@@ -288,32 +288,63 @@ void AtlasScaler::scale(const uint8_t *src, std::vector<uint8_t> *dst)
 {
     dst->resize(dst_bytes());
     uint8_t *d = dst->data();
-    /* Y, from the crop's top-left (SSE2 multi-tap area downscale first: keeps
-     * MGU Atom CPU ~6x lighter than full-res filtering while preserving crisp
-     * v3 3D-road S-curve anti-aliasing and optical clarity lift). */
-    plane(src + (size_t)crop_y_ * w_ + crop_x_, w_, crop_h_, d, dw_, yx_, yy_);
-    /* U and V, side by side under Y */
-    const uint8_t *su = src + (size_t)w_ * h_ + (size_t)(crop_y_ / 2) * w_ + crop_x_ / 2, *sv = su + w_ / 2;
+    const uint8_t *su = src + (size_t)w_ * h_ + (size_t)(crop_y_ / 2) * w_ + crop_x_ / 2;
+    const uint8_t *sv = su + w_ / 2;
     uint8_t *du = d + (size_t)dw_ * dh_, *dv = du + dw_ / 2;
-    plane(su, w_, crop_h_ / 2, du, dw_, cx_, cy_);
-    plane(sv, w_, crop_h_ / 2, dv, dw_, cx_, cy_);
     const uint8_t *round_lut = bits_ ? rlut_ : nullptr;
     bool rounded = false;
-    if (filter_.enabled) {
-        if (filter_.fade == 0 && black_bg_)
-            key_background(d, nullptr);
+
+    /* True Supersampled Anti-Aliasing (SSAA) for HUD background removal:
+     * Key at FULL CarPlay resolution (e.g. 828x480) BEFORE SSE2 multi-tap area
+     * downscaling (e.g. 424x228), so diagonal road edges get ~4x sub-pixel AA
+     * (eliminating stairstep "毛刺") AND small traffic-light icons + countdown
+     * digits are detected at crisp native resolution before downscaling! */
+    const bool use_ssaa = filter_.enabled && filter_.fade > 0 &&
+                          (crop_w_ > dw_ || crop_h_ > dh_) &&
+                          crop_w_ <= 1152 && crop_h_ <= 540;
+    if (use_ssaa) {
+        const size_t full_y = (size_t)crop_w_ * crop_h_;
+        const size_t full_bytes = full_y + (full_y >> 1);
+        filter_full_.resize(full_bytes);
+        uint8_t *const fy = filter_full_.data();
+        const uint8_t *sy = src + (size_t)crop_y_ * w_ + crop_x_;
+        for (uint32_t y = 0; y < crop_h_; y++)
+            std::memcpy(fy + (size_t)y * crop_w_, sy + (size_t)y * w_, crop_w_);
+        uint8_t *const fu = fy + full_y;
+        uint8_t *const fv = fu + (crop_w_ >> 1);
+        const uint32_t ch = crop_h_ >> 1, cw2 = crop_w_ >> 1;
+        for (uint32_t y = 0; y < ch; y++) {
+            std::memcpy(fu + (size_t)y * crop_w_, su + (size_t)y * w_, cw2);
+            std::memcpy(fv + (size_t)y * crop_w_, sv + (size_t)y * w_, cw2);
+        }
         const bool filtered =
-            hud_filter_frame(d, (int)dw_, (int)dh_, filter_, filter_scratch_, &filter_bg_, &filter_day_, false);
+            hud_filter_frame(fy, (int)crop_w_, (int)crop_h_, filter_, filter_scratch_, &filter_bg_, &filter_day_, false);
+        plane(fy, crop_w_, crop_h_, d, dw_, yx_, yy_);
+        plane(fu, crop_w_, ch, du, dw_, cx_, cy_);
+        plane(fv, crop_w_, ch, dv, dw_, cx_, cy_);
         if (filtered)
             hud_filter_post_hud(d, (int)dw_, (int)dh_, filter_);
-        /* Level rounding (2 bits = step 4 when configured) keeps smooth HUD
-         * gradients while letting cluster-render skip H.264 noise dirty tiles
-         * and freeing KOMBI RAMSES upload budget for the cluster map. */
+        /* Keep gentle 1-bit level rounding (step 2) so smooth SSAA road edges stay silky. */
         if (bits_ > 0)
-            crk::round_levels(d, d, dst->size(), bits_ >= 2 ? 2 : 1);
+            crk::round_levels(d, d, dst->size(), 1);
         rounded = true;
     } else {
-        rounded = black_bg_ && key_background(d, round_lut);
+        plane(src + (size_t)crop_y_ * w_ + crop_x_, w_, crop_h_, d, dw_, yx_, yy_);
+        plane(su, w_, crop_h_ / 2, du, dw_, cx_, cy_);
+        plane(sv, w_, crop_h_ / 2, dv, dw_, cx_, cy_);
+        if (filter_.enabled) {
+            if (filter_.fade == 0 && black_bg_)
+                key_background(d, nullptr);
+            const bool filtered =
+                hud_filter_frame(d, (int)dw_, (int)dh_, filter_, filter_scratch_, &filter_bg_, &filter_day_, false);
+            if (filtered)
+                hud_filter_post_hud(d, (int)dw_, (int)dh_, filter_);
+            if (bits_ > 0)
+                crk::round_levels(d, d, dst->size(), 1);
+            rounded = true;
+        } else {
+            rounded = black_bg_ && key_background(d, round_lut);
+        }
     }
     if (radius_) {
         const uint32_t cr = radius_ / 2;

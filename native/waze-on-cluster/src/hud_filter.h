@@ -234,8 +234,8 @@ inline bool hud_filter_frame(uint8_t *d, int w, int h, const HudFilter &f, std::
                              : (w < 320 ? std::max(10, std::min(22, w / 10)) : std::max(14, std::min(26, w / 22)));
     const int dspan = std::max(7, span * 7 / 10);
     /* Short-range contrast span for compact traffic-light lamps & floating badges. */
-    const int sig_span = sr == 2 ? 15 : (w < 320 ? 6 : 8);
-    const int sig_dspan = sr == 2 ? 11 : (w < 320 ? 4 : 6);
+    const int sig_span = sr == 2 ? 18 : (w < 320 ? 7 : 9);
+    const int sig_dspan = sr == 2 ? 13 : (w < 320 ? 5 : 7);
     /* Local 3D-road bilateral contrast spans (wider than a lane line, narrower than a lane). */
     const int r1 = 2 * sr;
     const int r2 = 4 * sr;
@@ -322,6 +322,21 @@ inline bool hud_filter_frame(uint8_t *d, int w, int h, const HudFilter &f, std::
                     ++kept;
                 continue;
             }
+            /* Fast-path flat bright daytime background (skips ~65% of daytime sky/land pixels for fast full-res SSAA). */
+            if (day && sat < 32 && l < day_cut - 8 && l > 148 &&
+                x >= road_sp1 && x < w - road_sp1 && y >= road_sp1 && y < h - road_sp1) {
+                const int nl = d[i - road_sp1], nr = d[i + road_sp1];
+                const int nu = d[du1_row + x], nd = d[dd1_row + x];
+                if (nl > 148 && nr > 148 && nu > 148 && nd > 148 &&
+                    std::abs(l - nl) < 12 && std::abs(l - nr) < 12 &&
+                    std::abs(l - nu) < 12 && std::abs(l - nd) < 12) {
+                    const int mask = 255 - ((255 * fade256) >> 8);
+                    mask_buf[i] = apply_edges ? (uint8_t)hud_div255(mask * hud_div255(vert_f * edge_x[x])) : (uint8_t)mask;
+                    if (mask_buf[i] > 95)
+                        ++kept;
+                    continue;
+                }
+            }
 
             /* 1. White / bright road markings, zebra crossings, gantries & floating white pills. */
             int keep_white = 0;
@@ -386,20 +401,21 @@ inline bool hud_filter_frame(uint8_t *d, int w, int h, const HudFilter &f, std::
                             eval_pair(d[du1_row + xr1], d[dd1_row + xl1], road_c, dark_surr);
                             eval_pair(d[row_i + xl2], d[row_i + xr2], road_c, dark_surr);
                             eval_pair(d[du2_row + x], d[dd2_row + x], road_c, dark_surr);
-                            if (road_c >= 14 && dark_surr <= 142) {
+                            if (road_c >= 16 && dark_surr <= 142) {
                                 const int dark_conf = hud_smooth_ramp(142 - dark_surr, 0, 26);
-                                const int lo_c = std::max(12, 16 + cut_shift / 2);
+                                const int lo_c = std::max(14, 18 + cut_shift / 2);
                                 const int hi_c = lo_c + 44;
                                 const int rc_keep = (hud_smooth_ramp(road_c, lo_c, hi_c) * dark_conf) >> 8;
                                 line = std::max(line, rc_keep);
                             }
                         }
                     }
-                    /* 1c. Fine ridge boost for thin markings & zebra stripes on lighter roads. */
+                    /* 1c. Fine ridge boost for thin markings & zebra stripes on lighter roads
+                     *     (threshold 14 rejects 1px H.264 mosquito-ringing burrs along road edges). */
                     const int base_l = l - ridge;
-                    if (f.detail > 0 && ridge >= 11 && l >= std::max(165, f.cut - 40) &&
+                    if (f.detail > 0 && ridge >= 14 && l >= std::max(168, f.cut - 38) &&
                         (l >= bg + 6 || base_l < bg - 32)) {
-                        const int r_keep = (hud_smooth_ramp(ridge, 11, 34) * detail256) >> 8;
+                        const int r_keep = (hud_smooth_ramp(ridge, 14, 36) * detail256) >> 8;
                         line = std::max(line, r_keep);
                     }
                     /* 1d. 3D horizon/top-sky flat-haze damper (suppresses Baidu/Amap daytime sky mist). */
@@ -467,34 +483,34 @@ inline bool hud_filter_frame(uint8_t *d, int w, int h, const HudFilter &f, std::
                 keep_blue = hud_div255(hud_div255(std::min(rb_s, pb_s) * bg_s) * sky_ok);
             }
 
-            /* 5. Compact traffic-light & speed/emergency badge detector. */
+            /* 5. Compact traffic-light & speed/emergency badge detector (vivid red/amber/emerald lamps). */
             int keep_signal = 0;
-            if (do_ribbon && sat >= 40) {
+            if (do_ribbon && sat >= 36) {
                 const int r_diff = r - std::max(g, b);
-                if (f.warm > 0 && r_diff > 22 && r >= 80) {
-                    const int cand = (std::min(hud_smooth_ramp(r_diff, 22, 62), hud_smooth_ramp(r, 80, 130)) * warm256) >> 8;
+                if (f.warm > 0 && r_diff > 20 && r >= 76) {
+                    const int cand = (std::min(hud_smooth_ramp(r_diff, 20, 56), hud_smooth_ramp(r, 76, 126)) * warm256) >> 8;
                     if (cand > 12) {
                         const int cpeak = span_peak(x, y, r_diff, sig_span, sig_dspan, sig_red);
-                        if (cpeak >= 14)
-                            keep_signal = std::max(keep_signal, hud_div255(cand * hud_smooth_ramp(cpeak, 12, 34)));
+                        if (cpeak >= 12)
+                            keep_signal = std::max(keep_signal, hud_div255(cand * hud_smooth_ramp(cpeak, 10, 30)));
                     }
                 }
                 const int y_diff = std::min(r, g) - b;
-                const int y_min_diff = day ? 88 : 52;
-                if (f.warm > 0 && y_diff > y_min_diff && (!day || b < 115) && r >= 140 && g >= 104 && std::abs(r - g) <= 72) {
-                    const int cand = (std::min(hud_smooth_ramp(y_diff, y_min_diff, y_min_diff + 56), hud_smooth_ramp(r, 140, 188)) * warm256) >> 8;
+                const int y_min_diff = day ? 72 : 46;
+                if (f.warm > 0 && y_diff > y_min_diff && (!day || b < 130) && r >= 136 && g >= 100 && std::abs(r - g) <= 76) {
+                    const int cand = (std::min(hud_smooth_ramp(y_diff, y_min_diff, y_min_diff + 52), hud_smooth_ramp(r, 136, 184)) * warm256) >> 8;
                     if (cand > 12) {
                         const int cpeak = span_peak(x, y, y_diff, sig_span, sig_dspan, sig_yel);
-                        if (cpeak >= 22)
-                            keep_signal = std::max(keep_signal, hud_div255(cand * hud_smooth_ramp(cpeak, 20, 44)));
+                        if (cpeak >= 18)
+                            keep_signal = std::max(keep_signal, hud_div255(cand * hud_smooth_ramp(cpeak, 16, 38)));
                     }
                 }
-                if (f.green > 0 && g_diff > 32 && g >= 90 && (g - b) >= -18 && sat >= 50) {
-                    const int cand = (std::min(hud_smooth_ramp(g_diff, 32, 74), hud_smooth_ramp(g, 90, 136)) * green256) >> 8;
+                if (f.green > 0 && g_diff > 26 && g >= 88 && (g - b) >= -36 && sat >= 42) {
+                    const int cand = (std::min(hud_smooth_ramp(g_diff, 26, 66), hud_smooth_ramp(g, 88, 134)) * green256) >> 8;
                     if (cand > 12) {
                         const int cpeak = span_peak(x, y, g_diff, sig_span, sig_dspan, sig_green);
-                        if (cpeak >= 20)
-                            keep_signal = std::max(keep_signal, hud_div255(cand * hud_smooth_ramp(cpeak, 18, 42)));
+                        if (cpeak >= 16)
+                            keep_signal = std::max(keep_signal, hud_div255(cand * hud_smooth_ramp(cpeak, 14, 36)));
                     }
                 }
             }
@@ -547,56 +563,74 @@ inline bool hud_filter_frame(uint8_t *d, int w, int h, const HudFilter &f, std::
     if (kept < std::max(8, n / 2000))
         return false;
 
-    /* Guard white rings / countdown digits immediately adjacent to confirmed
-     * traffic-light lamps & speed/emergency badges so digits stay razor-sharp. */
-    const int gr = 2 * sr;
-    if (sig_count > 0 && sig_count < n / 16) {
-        const int digit_l_lo = day ? std::min(238, std::max(140, bg - 20)) : std::min(198, bg + 28);
-        const int digit_l_hi = std::min(254, digit_l_lo + 36);
-        for (int y = gr; y < h - gr; y++) {
+    /* Two-zone traffic-light badge & countdown-digit guard:
+     *  - Zone 1 (immediate ±3*sr): protects bright white ring / turn arrow right on the lamp.
+     *  - Zone 2 (horizontal capsule dx∈[-8*sr,+18*sr], dy∈[-4*sr,+4*sr]): protects countdown
+     *    digits ("28", "19", "下轮 15") inside the dark traffic-light capsule even when cut=210,
+     *    strictly gated on adjacent dark capsule housing (<=122) so daytime bg never leaks! */
+    const int gr = 3 * sr;
+    const int pill_l = 8 * sr, pill_r = 18 * sr, pill_y = 4 * sr;
+    const int dark_chk = 3 * sr;
+    if (sig_count > 0 && sig_count < n / 12) {
+        const int digit_l_lo = day ? std::min(228, std::max(142, bg - 34)) : std::min(186, bg + 24);
+        const int digit_l_hi = std::min(254, digit_l_lo + 32);
+        /* Step by sr when scanning signal anchors to keep CPU cost tiny while covering every lamp */
+        for (int y = pill_y; y < h - pill_y; y += sr) {
             const int row = y * w;
-            for (int x = gr; x < w - gr; x++) {
+            for (int x = pill_l; x < w - pill_r; x += sr) {
                 const int s = sig_buf[row + x];
-                if (s < 64)
+                if (s < 56)
                     continue;
-                for (int dy = -gr; dy <= gr; dy++) {
+                for (int dy = -pill_y; dy <= pill_y; dy++) {
                     const int ny = y + dy;
                     const int nr = ny * w;
-                    for (int dx = -gr; dx <= gr; dx++) {
+                    for (int dx = -pill_l; dx <= pill_r; dx++) {
                         if (dx == 0 && dy == 0)
                             continue;
                         const int nx = x + dx;
                         const int ni = nr + nx;
-                        if (mask_buf[ni] >= 225)
+                        if (mask_buf[ni] >= 235)
                             continue;
                         const int nl = d[ni];
+                        if (nl < digit_l_lo)
+                            continue;
                         const uint8_t *np = rgb_buf + (size_t)ni * 3;
                         const int nhi = std::max(np[0], std::max(np[1], np[2]));
                         const int nlo = std::min(np[0], std::min(np[1], np[2]));
-                        const int nsat = nhi - nlo;
-                        if (nl >= digit_l_lo && nsat < 78) {
-                            const int boost = hud_smooth_ramp(nl, digit_l_lo, digit_l_hi) * s / 255;
-                            int ef = 255;
-                            if (apply_edges) {
-                                const int tf = hud_smooth_fade(ny, f.top);
-                                const int bf = hud_smooth_fade(h - 1 - ny, f.bottom);
-                                const int vf = (tf * bf + 127) / 255;
-                                const int lf = hud_smooth_fade(nx, f.left);
-                                const int rf = hud_smooth_fade(w - 1 - nx, f.right);
-                                ef = (((vf * lf + 127) / 255) * rf + 127) / 255;
-                            }
-                            const int bm = (255 - (255 - boost) * f.fade / 100) * ef / 255;
-                            if (bm > mask_buf[ni])
-                                mask_buf[ni] = (uint8_t)bm;
+                        if (nhi - nlo >= 74)
+                            continue;
+                        const bool near_lamp = (std::abs(dx) <= gr && std::abs(dy) <= gr);
+                        if (!near_lamp) {
+                            /* Require dark traffic-light capsule housing right beside the digit */
+                            const int x0 = std::max(0, nx - dark_chk), x1 = std::min(w - 1, nx + dark_chk);
+                            const int y0 = std::max(0, ny - dark_chk), y1 = std::min(h - 1, ny + dark_chk);
+                            const int min_surr = std::min(std::min(d[nr + x0], d[nr + x1]),
+                                                          std::min(d[y0 * w + nx], d[y1 * w + nx]));
+                            if (min_surr > 122)
+                                continue;
                         }
+                        const int boost = hud_smooth_ramp(nl, digit_l_lo, digit_l_hi) * std::min(255, s + 40) / 255;
+                        int ef = 255;
+                        if (apply_edges) {
+                            const int tf = hud_smooth_fade(ny, f.top);
+                            const int bf = hud_smooth_fade(h - 1 - ny, f.bottom);
+                            const int vf = (tf * bf + 127) / 255;
+                            const int lf = hud_smooth_fade(nx, f.left);
+                            const int rf = hud_smooth_fade(w - 1 - nx, f.right);
+                            ef = (((vf * lf + 127) / 255) * rf + 127) / 255;
+                        }
+                        const int bm = (255 - (255 - boost) * f.fade / 100) * ef / 255;
+                        if (bm > mask_buf[ni])
+                            mask_buf[ni] = (uint8_t)bm;
                     }
                 }
             }
         }
     }
 
-    /* Pass A: Conservative despeckle — removes isolated 1 px noise speckles
-     * without biting into smooth diagonal anti-aliased shoulders. */
+    /* Pass A: Despeckle + H.264 1px edge-burr ("毛刺") pruner.
+     * Removes isolated 1 px noise speckles AND 1 px H.264 mosquito-ringing whiskers
+     * jutting off road edges without touching traffic lights or solid lane cores. */
     std::memcpy(mask_tmp, mask_buf, (size_t)n);
     if (f.fade >= 50) {
         for (int y = 1; y < h - 1; y++) {
@@ -604,28 +638,31 @@ inline bool hud_filter_frame(uint8_t *d, int w, int h, const HudFilter &f, std::
             for (int x = 1; x < w - 1; x++) {
                 const int i = r1 + x;
                 const int m = mask_buf[i];
-                if (m == 0 || sig_buf[i] >= 44)
+                if (m == 0 || sig_buf[i] >= 40)
                     continue;
                 const int a0 = mask_buf[r0 + x - 1], a1 = mask_buf[r0 + x], a2 = mask_buf[r0 + x + 1];
                 const int b0 = mask_buf[r1 + x - 1],                        b2 = mask_buf[r1 + x + 1];
                 const int c0 = mask_buf[r2 + x - 1], c1 = mask_buf[r2 + x], c2 = mask_buf[r2 + x + 1];
-                const int cnt4 = (a1 > 28) + (b0 > 28) + (b2 > 28) + (c1 > 28);
-                const int cnt8 = cnt4 + (a0 > 28) + (a2 > 28) + (c0 > 28) + (c2 > 28);
+                const int cnt4 = (a1 > 32) + (b0 > 32) + (b2 > 32) + (c1 > 32);
+                const int cnt8 = cnt4 + (a0 > 32) + (a2 > 32) + (c0 > 32) + (c2 > 32);
                 if (cnt8 <= 1) {
                     mask_tmp[i] = 0;
                 } else if (cnt8 == 2 && cnt4 == 0) {
                     const int nb_max = std::max(std::max(a0, a2), std::max(c0, c2));
-                    if (nb_max < 150)
+                    if (nb_max < 180)
                         mask_tmp[i] = 0;
+                } else if (cnt4 <= 1 && cnt8 <= 2 && m < 145) {
+                    /* Prune 1px low-alpha ringing whisker sticking off a road border */
+                    mask_tmp[i] = (m < 110) ? 0 : (uint8_t)(m >> 2);
                 }
             }
         }
     }
 
-    /* Pass B: Gentle edge-preserving 3x3 Gaussian AA.
-     * NO harsh alpha < 44 cliff — preserves smooth sub-pixel anti-aliased
-     * transitions (8..255) so diagonal lanes & curves look optically silky. */
-    const int tiny_floor = f.fade >= 95 ? 8 : 0;
+    /* Pass B: Clean edge-preserving 3x3 Gaussian AA (no low-alpha halo bloat!).
+     * Traffic-light lamps get solid core reinforcement so small distant lamps
+     * stay bold and vibrant through 2x SSAA downscaling onto the HUD. */
+    const int tiny_floor = f.fade >= 95 ? 10 : 0;
     for (int y = 1; y < h - 1; y++) {
         const int r0 = (y - 1) * w, r1 = y * w, r2 = (y + 1) * w;
         for (int x = 1; x < w - 1; x++) {
@@ -641,14 +678,14 @@ inline bool hud_filter_frame(uint8_t *d, int w, int h, const HudFilter &f, std::
                             mask_tmp[r2 + x - 1] + (c1 << 1) + mask_tmp[r2 + x + 1];
             const int smooth = (sum + 8) >> 4;
             int out_m;
-            if (sig_buf[i] >= 44) {
-                out_m = std::max(m, smooth);
+            if (sig_buf[i] >= 40) {
+                out_m = std::min(255, std::max(m, smooth) + 28);
             } else if (m >= 165) {
                 /* Keep line cores crisp (80% core + 20% AA) */
                 out_m = (m * 4 + smooth + 2) / 5;
             } else if (m == 0) {
-                /* Subtle AA bleed right against strong foreground edges */
-                out_m = smooth >= 20 ? ((smooth * 2) / 3) : 0;
+                /* Only smooth right alongside strong solid line edges (no noise bloat) */
+                out_m = smooth >= 36 ? (smooth >> 1) : 0;
             } else {
                 /* Blend smoothly for soft shoulder pixels */
                 out_m = (m + smooth * 3 + 2) >> 2;
@@ -686,19 +723,20 @@ inline bool hud_filter_frame(uint8_t *d, int w, int h, const HudFilter &f, std::
                     sig_max = sg;
                 a_sum += a;
                 int level = gain_pct == 100 ? int(d[k]) : hud_limit((int(d[k]) * gain256 + 128) >> 8);
-                if (sg >= 44) {
-                    const int lift = (sg * 42) >> 8;
-                    if (level < 234)
-                        level = std::min(234, level + lift);
+                if (sg >= 40) {
+                    /* Strong optical lift for traffic-light lamps (pure red Y~93 -> vibrant Y~171 on HUD) */
+                    const int lift = (sg * 78) >> 8;
+                    if (level < 244)
+                        level = std::min(244, level + lift);
                 }
                 d[k] = (uint8_t)hud_div255(level * a);
             }
             if (a_max < 10 && f.fade >= 95) {
                 d[c] = 128;
                 d[c + half_w] = 128;
-            } else if (sig_max >= 44) {
+            } else if (sig_max >= 40) {
                 const int c_alpha = (a_max * 3 + (a_sum >> 2)) >> 2;
-                const int sat_mul = 256 + ((sig_max * 77) >> 8);
+                const int sat_mul = 256 + ((sig_max * 122) >> 8);
                 const int du = ((((int(d[c]) - 128) * c_alpha) >> 8) * sat_mul) >> 8;
                 const int dv = ((((int(d[c + half_w]) - 128) * c_alpha) >> 8) * sat_mul) >> 8;
                 d[c] = (uint8_t)hud_limit(128 + du);
@@ -715,9 +753,8 @@ inline bool hud_filter_frame(uint8_t *d, int w, int h, const HudFilter &f, std::
 
 /* Stage 2 post-downscale HUD optical polish (runs on final HUD dw x dh atlas):
  *  - Applies exact HUD-pixel smoothstep 4-edge feathering (top/bottom/left/right)
- *  - Applies gentle windshield clarity lift (compensating for thin-line area
- *    averaging attenuation) + user f.gain without introducing halos or jaggies
- *  - Snaps sub-visible residual haze (< 5) to strict transparent black (Y=0). */
+ *  - Applies gentle windshield clarity lift + user f.gain without amplifying ringing
+ *  - Snaps sub-visible residual haze (<= 6) to strict transparent black (Y=0). */
 inline void hud_filter_post_hud(uint8_t *d, int w, int h, const HudFilter &f)
 {
     if (!f.enabled || !d || w < 4 || h < 4 || ((w | h) & 1) || w > 4096)
@@ -726,12 +763,12 @@ inline void hud_filter_post_hud(uint8_t *d, int w, int h, const HudFilter &f)
     const int half_w = w >> 1;
 
     uint8_t y_lut[256];
-    const int strict_zero = f.fade >= 95 ? 5 : 0;
+    const int strict_zero = f.fade >= 95 ? 6 : 0;
     for (int v = 0; v < 256; v++) {
         if (v <= strict_zero) {
             y_lut[v] = 0;
         } else {
-            const int lift = (v * (255 - v) * 46) >> 16;
+            const int lift = (v * (255 - v) * 32) >> 16;
             const int boosted = (v + lift) * f.gain / 100;
             y_lut[v] = (uint8_t)hud_limit(boosted);
         }

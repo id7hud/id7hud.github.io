@@ -2,7 +2,7 @@
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
-<title>基于iDrive-Apps开源版修改 · 全功能模拟器 (v0.22.44 / Studio v0.12.55)</title>
+<title>基于iDrive-Apps开源版修改 · 全功能模拟器 (v0.22.45 / Studio v0.12.56)</title>
 <style>
   :root {
     --bg: #040810;
@@ -99,7 +99,7 @@
 <div class="topbar">
   <div class="title">
     <span>基于iDrive-Apps开源版修改 · 小白学摄影：370276346</span>
-    <span class="badge">waze-on-cluster 0.22.44 · Studio 0.12.55</span>
+    <span class="badge">waze-on-cluster 0.22.45 · Studio 0.12.56</span>
   </div>
   <div class="controls">
     <select id="sceneSel" title="选择测试地图场景">
@@ -121,10 +121,10 @@
   <!-- LEFT: BMW G38 WINDSHIELD HUD (800x480 + exact hud_filter.h) -->
   <div class="card">
     <div class="card-hd">
-      <span>前挡风玻璃 HUD 实时光学预览（800×480 · 真实运行 hud_filter.h 全范围 Y=0 真黑去背景）</span>
+      <span>前挡风玻璃 HUD 实时光学预览（800×480 1:1 实车像素坐标 · 真实运行 hud_filter.h 超采样去背）</span>
       <span id="hudPill" class="pill-stat">加载中…</span>
     </div>
-    <canvas id="hudCanvas" class="disp" width="800" height="360"></canvas>
+    <canvas id="hudCanvas" class="disp" width="800" height="480"></canvas>
     <div class="subbar">
       <span>距离路口：<strong id="distLbl" style="color:#66e5fa">250 m</strong></span>
       <input type="range" id="distSlider" min="0" max="1000" step="10" value="250" style="width:160px">
@@ -290,8 +290,8 @@ function applyExactHudFilter(rgbaSrc, w, h, f) {
     const cut_shift = ((f.cut - 180) / 3) | 0;
     const span = w < 320 ? Math.max(10, Math.min(22, (w / 10) | 0)) : Math.max(14, Math.min(26, (w / 22) | 0));
     const dspan = Math.max(7, ((span * 7) / 10) | 0);
-    const sigSpan = w < 320 ? 6 : 8;
-    const sigDspan = w < 320 ? 4 : 6;
+    const sigSpan = w < 320 ? 7 : 9;
+    const sigDspan = w < 320 ? 5 : 7;
     const roadSp1 = 5, roadSp2 = 9;
 
     const rgbBuf = new Uint8Array(n * 3);
@@ -380,16 +380,16 @@ function applyExactHudFilter(rgbaSrc, w, h, f) {
                     if (c > roadC && mx <= 148) roadC = c;
                   }
                 }
-                if (roadC >= 14 && darkSurr <= 142) {
+                if (roadC >= 16 && darkSurr <= 142) {
                   const dConf = hudRamp(142 - darkSurr, 0, 26);
-                  const loC = Math.max(12, 16 + (cut_shift >> 1));
+                  const loC = Math.max(14, 18 + (cut_shift >> 1));
                   line = Math.max(line, (hudRamp(roadC, loC, loC + 44) * dConf / 255) | 0);
                 }
               }
             }
             const base_l = l - ridge;
-            if (f.detail > 0 && ridge >= 11 && l >= Math.max(165, f.cut - 40) && (l >= bg + 6 || base_l < bg - 32)) {
-              line = Math.max(line, (hudRamp(ridge, 11, 34) * f.detail / 100) | 0);
+            if (f.detail > 0 && ridge >= 14 && l >= Math.max(168, f.cut - 38) && (l >= bg + 6 || base_l < bg - 32)) {
+              line = Math.max(line, (hudRamp(ridge, 14, 36) * f.detail / 100) | 0);
             }
             if (line > 0 && y < ((h * 22 / 100) | 0) && ridge < 14) {
               const skyDamp = hudRamp(y, 0, Math.max(4, (h * 22 / 100) | 0));
@@ -432,28 +432,30 @@ function applyExactHudFilter(rgbaSrc, w, h, f) {
           keep_blue = ((((Math.min(rb_s, pb_s) * bg_s / 255) | 0) * skyOk) / 255) | 0;
         }
         let keep_signal = 0;
-        const r_diff = r - Math.max(g, b);
-        if (f.warm > 0 && r_diff > 24 && r >= 82 && sat >= 42) {
-          const cand = (Math.min(hudRamp(r_diff, 24, 64), hudRamp(r, 82, 132)) * f.warm / 100) | 0;
-          if (cand > 16) {
-            const cpeak = spanPeak(x, y, r_diff, sigSpan, sigDspan, sigR);
-            if (cpeak >= 16) keep_signal = Math.max(keep_signal, (cand * hudRamp(cpeak, 14, 34) / 255) | 0);
+        if (sat >= 36) {
+          const r_diff = r - Math.max(g, b);
+          if (f.warm > 0 && r_diff > 20 && r >= 76) {
+            const cand = (Math.min(hudRamp(r_diff, 20, 56), hudRamp(r, 76, 126)) * f.warm / 100) | 0;
+            if (cand > 12) {
+              const cpeak = spanPeak(x, y, r_diff, sigSpan, sigDspan, sigR);
+              if (cpeak >= 12) keep_signal = Math.max(keep_signal, (cand * hudRamp(cpeak, 10, 30) / 255) | 0);
+            }
           }
-        }
-        const y_diff = Math.min(r, g) - b;
-        const y_min_diff = day ? 88 : 52;
-        if (f.warm > 0 && y_diff > y_min_diff && (!day || b < 115) && r >= 140 && g >= 104 && Math.abs(r - g) <= 72) {
-          const cand = (Math.min(hudRamp(y_diff, y_min_diff, y_min_diff + 56), hudRamp(r, 140, 188)) * f.warm / 100) | 0;
-          if (cand > 16) {
-            const cpeak = spanPeak(x, y, y_diff, sigSpan, sigDspan, sigY);
-            if (cpeak >= 22) keep_signal = Math.max(keep_signal, (cand * hudRamp(cpeak, 20, 44) / 255) | 0);
+          const y_diff = Math.min(r, g) - b;
+          const y_min_diff = day ? 72 : 46;
+          if (f.warm > 0 && y_diff > y_min_diff && (!day || b < 130) && r >= 136 && g >= 100 && Math.abs(r - g) <= 76) {
+            const cand = (Math.min(hudRamp(y_diff, y_min_diff, y_min_diff + 52), hudRamp(r, 136, 184)) * f.warm / 100) | 0;
+            if (cand > 12) {
+              const cpeak = spanPeak(x, y, y_diff, sigSpan, sigDspan, sigY);
+              if (cpeak >= 18) keep_signal = Math.max(keep_signal, (cand * hudRamp(cpeak, 16, 38) / 255) | 0);
+            }
           }
-        }
-        if (f.green > 0 && g_diff > 34 && g >= 92 && (g - b) >= -16 && sat >= 54) {
-          const cand = (Math.min(hudRamp(g_diff, 34, 76), hudRamp(g, 92, 138)) * f.green / 100) | 0;
-          if (cand > 16) {
-            const cpeak = spanPeak(x, y, g_diff, sigSpan, sigDspan, sigG);
-            if (cpeak >= 22) keep_signal = Math.max(keep_signal, (cand * hudRamp(cpeak, 20, 44) / 255) | 0);
+          if (f.green > 0 && g_diff > 26 && g >= 88 && (g - b) >= -36 && sat >= 42) {
+            const cand = (Math.min(hudRamp(g_diff, 26, 66), hudRamp(g, 88, 134)) * f.green / 100) | 0;
+            if (cand > 12) {
+              const cpeak = spanPeak(x, y, g_diff, sigSpan, sigDspan, sigG);
+              if (cpeak >= 16) keep_signal = Math.max(keep_signal, (cand * hudRamp(cpeak, 14, 36) / 255) | 0);
+            }
           }
         }
         if (keep_signal > 0) {
@@ -490,34 +492,42 @@ function applyExactHudFilter(rgbaSrc, w, h, f) {
     }
     if (kept >= Math.max(8, (n / 1500) | 0)) {
       filterApplied = true;
-      if (sigCount > 0 && sigCount < (n / 20)) {
-        const digitLo = day ? Math.min(246, bg + 10) : Math.min(210, bg + 34);
-        const digitHi = Math.min(254, digitLo + 28);
-        for (let y = 2; y < h - 2; y++) {
-          for (let x = 2; x < w - 2; x++) {
+      if (sigCount > 0 && sigCount < (n / 12)) {
+        const digitLo = day ? Math.min(228, Math.max(142, bg - 34)) : Math.min(186, bg + 24);
+        const digitHi = Math.min(254, digitLo + 32);
+        const pillL = 8, pillR = 18, pillY = 4;
+        for (let y = pillY; y < h - pillY; y++) {
+          for (let x = pillL; x < w - pillR; x++) {
             const s = sigBuf[y * w + x];
-            if (s < 72) continue;
-            for (let dy = -2; dy <= 2; dy++) {
-              for (let dx = -2; dx <= 2; dx++) {
+            if (s < 56) continue;
+            for (let dy = -pillY; dy <= pillY; dy++) {
+              const ny = y + dy;
+              for (let dx = -pillL; dx <= pillR; dx++) {
                 if (dx === 0 && dy === 0) continue;
-                const ni = (y + dy) * w + x + dx;
-                if (maskBuf[ni] >= 220) continue;
+                const nx = x + dx;
+                const ni = ny * w + nx;
+                if (maskBuf[ni] >= 235) continue;
                 const nl = yuv[ni];
+                if (nl < digitLo) continue;
                 const np = ni * 3;
                 const nsat = Math.max(rgbBuf[np], rgbBuf[np + 1], rgbBuf[np + 2]) - Math.min(rgbBuf[np], rgbBuf[np + 1], rgbBuf[np + 2]);
-                if (nl >= digitLo && nsat < 72) {
-                  const boost = (hudRamp(nl, digitLo, digitHi) * s / 255) | 0;
-                  const ny = y + dy;
-                  const tf = hudSmoothFade(ny, f.top);
-                  const bf = hudSmoothFade(h - 1 - ny, f.bottom);
-                  const vf = ((tf * bf + 127) / 255) | 0;
-                  const nx = x + dx;
-                  const lf = hudSmoothFade(nx, f.left);
-                  const rf = hudSmoothFade(w - 1 - nx, f.right);
-                  const ef = ((((vf * lf + 127) / 255) | 0) * rf + 127) / 255 | 0;
-                  const bm = ((255 - (((255 - boost) * f.fade / 100) | 0)) * ef / 255) | 0;
-                  if (bm > maskBuf[ni]) maskBuf[ni] = bm;
+                if (nsat >= 74) continue;
+                const nearLamp = Math.abs(dx) <= 3 && Math.abs(dy) <= 3;
+                if (!nearLamp) {
+                  const x0 = Math.max(0, nx - 3), x1 = Math.min(w - 1, nx + 3);
+                  const y0 = Math.max(0, ny - 3), y1 = Math.min(h - 1, ny + 3);
+                  const minSurr = Math.min(yuv[ny * w + x0], yuv[ny * w + x1], yuv[y0 * w + nx], yuv[y1 * w + nx]);
+                  if (minSurr > 122) continue;
                 }
+                const boost = (hudRamp(nl, digitLo, digitHi) * Math.min(255, s + 40) / 255) | 0;
+                const tf = hudSmoothFade(ny, f.top);
+                const bf = hudSmoothFade(h - 1 - ny, f.bottom);
+                const vf = ((tf * bf + 127) / 255) | 0;
+                const lf = hudSmoothFade(nx, f.left);
+                const rf = hudSmoothFade(w - 1 - nx, f.right);
+                const ef = ((((vf * lf + 127) / 255) | 0) * rf + 127) / 255 | 0;
+                const bm = ((255 - (((255 - boost) * f.fade / 100) | 0)) * ef / 255) | 0;
+                if (bm > maskBuf[ni]) maskBuf[ni] = bm;
               }
             }
           }
@@ -529,23 +539,23 @@ function applyExactHudFilter(rgbaSrc, w, h, f) {
           const r0 = (y - 1) * w, r1 = y * w, r2 = (y + 1) * w;
           for (let x = 1; x < w - 1; x++) {
             const i = r1 + x, m = maskBuf[i];
-            if (m === 0 || sigBuf[i] >= 48) continue;
+            if (m === 0 || sigBuf[i] >= 40) continue;
             const a0 = maskBuf[r0 + x - 1], a1 = maskBuf[r0 + x], a2 = maskBuf[r0 + x + 1];
             const b0 = maskBuf[r1 + x - 1],                        b2 = maskBuf[r1 + x + 1];
             const c0 = maskBuf[r2 + x - 1], c1 = maskBuf[r2 + x], c2 = maskBuf[r2 + x + 1];
-            const cnt4 = (a1 > 44 ? 1 : 0) + (b0 > 44 ? 1 : 0) + (b2 > 44 ? 1 : 0) + (c1 > 44 ? 1 : 0);
-            const cnt8 = cnt4 + (a0 > 44 ? 1 : 0) + (a2 > 44 ? 1 : 0) + (c0 > 44 ? 1 : 0) + (c2 > 44 ? 1 : 0);
+            const cnt4 = (a1 > 32 ? 1 : 0) + (b0 > 32 ? 1 : 0) + (b2 > 32 ? 1 : 0) + (c1 > 32 ? 1 : 0);
+            const cnt8 = cnt4 + (a0 > 32 ? 1 : 0) + (a2 > 32 ? 1 : 0) + (c0 > 32 ? 1 : 0) + (c2 > 32 ? 1 : 0);
             if (cnt8 <= 1) maskTmp[i] = 0;
-            else if (cnt8 === 2) {
-              const nbMax = Math.max(a0, a1, a2, b0, b2, c0, c1, c2);
-              if (cnt4 === 0 && nbMax < 180) maskTmp[i] = 0;
-              else if (cnt4 === 0) maskTmp[i] = (m / 3) | 0;
-              else if (cnt4 === 1 && nbMax < 175) maskTmp[i] = m >> 2;
+            else if (cnt8 === 2 && cnt4 === 0) {
+              const nbMax = Math.max(a0, a2, c0, c2);
+              if (nbMax < 180) maskTmp[i] = 0;
+            } else if (cnt4 <= 1 && cnt8 <= 2 && m < 145) {
+              maskTmp[i] = m < 110 ? 0 : (m >> 2);
             }
           }
         }
       }
-      const zeroFloor = f.fade >= 95 ? 8 : 0;
+      const zeroFloor = f.fade >= 95 ? 10 : 0;
       for (let y = 1; y < h - 1; y++) {
         const r0 = (y - 1) * w, r1 = y * w, r2 = (y + 1) * w;
         for (let x = 1; x < w - 1; x++) {
@@ -557,9 +567,9 @@ function applyExactHudFilter(rgbaSrc, w, h, f) {
                       maskTmp[r2 + x - 1] + (c1 << 1) + maskTmp[r2 + x + 1];
           const smooth = (sum + 8) >> 4;
           let outM;
-          if (sigBuf[i] >= 44) outM = Math.max(m, smooth);
+          if (sigBuf[i] >= 40) outM = Math.min(255, Math.max(m, smooth) + 28);
           else if (m >= 165) outM = ((m * 4 + smooth + 2) / 5) | 0;
-          else if (m === 0) outM = smooth >= 20 ? (((smooth * 2) / 3) | 0) : 0;
+          else if (m === 0) outM = smooth >= 36 ? (smooth >> 1) : 0;
           else outM = (m + smooth * 3 + 2) >> 2;
           if (outM < zeroFloor) outM = 0;
           maskBuf[i] = outM;
@@ -576,25 +586,25 @@ function applyExactHudFilter(rgbaSrc, w, h, f) {
             if (sg > sigMax) sigMax = sg;
             aSum += a;
             let level = hudLimit((yuv[k] * f.gain / 100) | 0);
-            if (sg >= 48) {
-              const lift = (sg * 38) >> 8;
-              if (level < 228) level = Math.min(228, level + lift);
+            if (sg >= 40) {
+              const lift = (sg * 78) >> 8;
+              if (level < 244) level = Math.min(244, level + lift);
             }
             yuv[k] = ((level * a + 127) / 255) | 0;
           }
-          if (aMax < 18 && f.fade >= 95) {
+          if (aMax < 10 && f.fade >= 95) {
             yuv[c] = 128; yuv[c + hw] = 128;
-          } else if (sigMax >= 48) {
+          } else if (sigMax >= 40) {
             const cAlpha = (aMax * 3 + (aSum >> 2)) >> 2;
-            const satBoost = 100 + ((sigMax * 28 / 255) | 0);
-            const du = ((((yuv[c] - 128) * cAlpha / 255) | 0) * satBoost / 100) | 0;
-            const dv = ((((yuv[c + hw] - 128) * cAlpha / 255) | 0) * satBoost / 100) | 0;
+            const satMul = 256 + ((sigMax * 122) >> 8);
+            const du = ((((yuv[c] - 128) * cAlpha) >> 8) * satMul) >> 8;
+            const dv = ((((yuv[c + hw] - 128) * cAlpha) >> 8) * satMul) >> 8;
             yuv[c] = hudLimit(128 + du);
             yuv[c + hw] = hudLimit(128 + dv);
           } else {
-            const cAlpha = ((aSum + aMax * 2) / 6) | 0;
-            yuv[c] = 128 + (((yuv[c] - 128) * cAlpha / 255) | 0);
-            yuv[c + hw] = 128 + (((yuv[c + hw] - 128) * cAlpha / 255) | 0);
+            const cAlpha = ((aSum + aMax) * 51) >> 8;
+            yuv[c] = 128 + (((yuv[c] - 128) * cAlpha) >> 8);
+            yuv[c + hw] = 128 + (((yuv[c + hw] - 128) * cAlpha) >> 8);
           }
         }
       }
@@ -814,31 +824,40 @@ function renderHud() {
     ctx.closePath(); ctx.fill();
   }
 
-  // Stock BMW HUD 5AU assisted-driving + limit + speed area (left side of HUD)
+  // Stock BMW G38 ID7 HUD 800x480 physical optical safe area & real-car calibrated 5AU / limit / speed positions
   ctx.save();
-  // Speed limit circle (30) + SET badge
+  // Subtle optical window guide (real G38 windshield mirror visible region y≈88..410 on 800x480)
+  ctx.strokeStyle = 'rgba(255,255,255,0.14)'; ctx.lineWidth = 1; ctx.setLineDash([4, 6]);
+  ctx.strokeRect(24, 88, W - 48, 322);
+  ctx.setLineDash([]);
+  ctx.fillStyle = 'rgba(180,210,240,0.42)'; ctx.font = '500 11px "Microsoft YaHei UI", sans-serif'; ctx.textAlign = 'left';
+  ctx.fillText('实车 HUD 光学可视区参考 (800×480 1:1 像素)', 30, 102);
+
+  // Speed limit circle (60) + SET badge — calibrated directly to G38 real-car HUD (x≈132, cy≈360, directly under turn arrow)
   ctx.fillStyle = '#38f28c'; ctx.font = '700 12px "Segoe UI", sans-serif';
-  ctx.fillText('SET', 16, H - 30);
+  ctx.fillText('SET', 78, 364);
   ctx.strokeStyle = '#ff4d45'; ctx.lineWidth = 3.5; ctx.fillStyle = 'rgba(255,255,255,0.92)';
-  ctx.beginPath(); ctx.arc(62, H - 34, 17, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-  ctx.fillStyle = '#111'; ctx.font = '800 15px "Segoe UI", sans-serif'; ctx.textAlign = 'center';
-  ctx.fillText('30', 62, H - 29);
-  // 5AU green lane keep + steering wheel + lead car + cruise 60 above speed
+  ctx.beginPath(); ctx.arc(132, 360, 18, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+  ctx.fillStyle = '#111'; ctx.font = '800 16px "Segoe UI", sans-serif'; ctx.textAlign = 'center';
+  ctx.fillText('60', 132, 366);
+  // BMW stock white horizontal bar above speed + 5AU lane keep / steering / lead car (x≈225..295, y≈248..325)
+  ctx.strokeStyle = 'rgba(255,255,255,0.72)'; ctx.lineWidth = 1.6;
+  ctx.beginPath(); ctx.moveTo(192, 336); ctx.lineTo(318, 336); ctx.stroke();
   ctx.strokeStyle = 'rgba(72,240,120,0.85)'; ctx.lineWidth = 2.6;
-  ctx.beginPath(); ctx.moveTo(114, H - 96); ctx.lineTo(100, H - 72); ctx.stroke();
-  ctx.beginPath(); ctx.moveTo(156, H - 96); ctx.lineTo(170, H - 72); ctx.stroke();
-  ctx.beginPath(); ctx.arc(135, H - 80, 12, 0, Math.PI * 2); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(234, 294); ctx.lineTo(220, 322); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(276, 294); ctx.lineTo(290, 322); ctx.stroke();
+  ctx.beginPath(); ctx.arc(255, 310, 11, 0, Math.PI * 2); ctx.stroke();
   ctx.fillStyle = 'rgba(220,232,225,0.82)';
-  ctx.fillRect(123, H - 122, 24, 14);
+  ctx.fillRect(243, 266, 24, 14);
   ctx.fillStyle = '#5ee86e'; ctx.font = '700 16px "Segoe UI", sans-serif'; ctx.textAlign = 'left';
-  ctx.fillText('60', 158, H - 106);
-  // Digital speed (57 km/h)
-  ctx.fillStyle = 'rgba(255,112,92,0.95)';
-  ctx.font = '700 36px "Segoe UI", sans-serif';
-  ctx.fillText(String(s.speedKmh), 104, H - 22);
-  ctx.font = '600 13px "Segoe UI", sans-serif';
-  ctx.fillStyle = 'rgba(255,160,145,0.85)';
-  ctx.fillText('km/h', 150, H - 24);
+  ctx.fillText('60', 278, 282);
+  // Digital speed (58 km/h) — calibrated directly under HUD road name (x≈222..305, y≈372)
+  ctx.fillStyle = 'rgba(255,244,232,0.95)';
+  ctx.font = '700 38px "Segoe UI", sans-serif';
+  ctx.fillText(String(s.speedKmh), 222, 374);
+  ctx.font = '600 14px "Segoe UI", sans-serif';
+  ctx.fillStyle = 'rgba(235,240,248,0.86)';
+  ctx.fillText('km/h', 272, 360);
   ctx.restore();
 
   if (!b.hud) {
@@ -885,7 +904,7 @@ function renderHud() {
     ? '去背景：关闭'
     : `BG=${res.bg}(${res.bg >= 155 ? '白天' : '夜间'}) · 裁切 左${cropL}%/右${cropR}% · 羽化 上${f.top}/下${f.bottom}/左${f.left}/右${f.right}px`;
 
-  // 3. Draw HUD map within [mapTopY, mapFloorY] (top & bottom reserves restrict map only)
+  // 3. Draw HUD map using EXACT 1:1 map_feed.cpp quad(800, 480) geometry
   const ceilPx = Math.max(0, Math.min(240, b.hud_ceil_y != null ? b.hud_ceil_y : 80));
   const floorPx = Math.max(0, Math.min(200, b.hud_floor_y != null ? b.hud_floor_y : 90));
   let mapTopY = Math.round(H * ceilPx / 480);
@@ -906,26 +925,26 @@ function renderHud() {
   if (showMap) {
     const bandH = Math.max(24, mapFloorY - mapTopY);
     const wpct = b.hud_width_pct > 0 ? b.hud_width_pct : 57;
-    let fullDw = Math.round(W * Math.min(85, Math.max(30, wpct)) / 100);
-    let dh = Math.round(fullDw * (MAP_H / MAP_W));
+    // Exact 1088:480 aspect & 1:1 pixel offsets matching map_feed.cpp::quad(800, 480)
+    let fullDw = Math.floor(W * Math.min(85, Math.max(30, wpct)) / 100);
+    let dh = Math.round(fullDw * (480 / 1088));
     if (dh > bandH) {
       dh = bandH;
-      fullDw = Math.round(dh * (MAP_W / MAP_H));
+      fullDw = Math.round(dh * (1088 / 480));
     }
-    const dw = Math.round(fullDw * (effW / MAP_W));
-    const dxL = Math.round(fullDw * (cutL / MAP_W));
-    const fullDx = Math.round((W - fullDw) / 2 + b.hud_x * 0.55);
-    const dx = Math.max(0, Math.min(W - dw, fullDx + dxL));
-    const baseDy = Math.max(mapTopY, Math.min(mapFloorY - dh, Math.round((H - dh) / 2)));
-    const dy = Math.max(mapTopY, Math.min(mapFloorY - dh, Math.round(baseDy + b.hud_y * 0.45)));
+    const dw = Math.max(64, Math.floor(fullDw * (effW / MAP_W)) & ~3);
+    const dxL = Math.floor(fullDw * (cutL / MAP_W));
+    const baseDx = Math.floor((W - fullDw) / 2) + dxL;
+    const dx = Math.max(0, Math.min(W - dw, Math.round(baseDx + (b.hud_x || 0) * (W / 800))));
+    const baseDy = Math.max(mapTopY, Math.min(mapFloorY - dh, Math.floor((H - dh) / 2)));
+    const dy = Math.max(mapTopY, Math.min(mapFloorY - dh, Math.round(baseDy + (b.hud_y || 0) * (H / 480))));
     ctx.save();
     ctx.globalCompositeOperation = (hudViewMode === 'overlay' && b.hud_bg_mode > 0) ? 'lighter' : 'source-over';
     ctx.drawImage(outCanvas, dx, dy, dw, dh);
     ctx.restore();
   }
 
-  // 4. Independent HUD Guidance Bar: Arrow, Road, ETA + Vector Lane Row under Arrow+Road
-  // Scaling any block expands around its own center and never pushes neighbors outward.
+  // 4. Independent HUD Guidance Bar — EXACT 1:1 map_feed.cpp::sync_hud_card() coordinates (bar_cy = 128 + hud_card_y)
   if (b.hud_card === 1) {
     const swap = b.hud_card_swap === 1;
     const showA = b.hud_show_arrow !== 0;
@@ -935,14 +954,14 @@ function renderHud() {
     const aCol = (CARD_PALETTE[b.hud_arrow_col || 0] || CARD_PALETTE[0]).hex;
     const tCol = CARD_PALETTE[b.hud_text_col || 0] || CARD_PALETTE[0];
     const barCx = W / 2 + (b.hud_card_x || 0) * (W / 800);
-    const barCy = 58 + (b.hud_card_y || 0) * (H / 480);
+    const barCy = Math.round(128 * (H / 480)) + (b.hud_card_y || 0) * (H / 480);
     const scA = (b.hud_arrow_size || 115) / 100;
     const scR = (b.hud_road_size || 100) / 100;
     const scE = (b.hud_eta_size || 100) / 100;
 
-    const acx0 = Math.round(barCx + (swap ? -20 : -182) + (b.hud_arrow_x || 0) * (W / 800));
+    const acx0 = Math.round(barCx + (swap ? -20 : -182) * (W / 800) + (b.hud_arrow_x || 0) * (W / 800));
     const acy0 = Math.round(barCy + (b.hud_arrow_y || 0) * (H / 480));
-    const rcx0 = Math.round(barCx + (swap ? 122 : -40) + (b.hud_road_x || 0) * (W / 800));
+    const rcx0 = Math.round(barCx + (swap ? 122 : -40) * (W / 800) + (b.hud_road_x || 0) * (W / 800));
     const rcy0 = Math.round(barCy + (b.hud_road_y || 0) * (H / 480));
 
     ctx.save();
@@ -1272,7 +1291,7 @@ function renderIpcLog() {
   ).join('') || '<div class="ipc-row" style="color:#58708c">点击中控屏任意按钮或拖动滑块，此处实时显示发往 waze-on-cluster / patchd 的控制报文…</div>';
 }
 
-const PAGE_SIM_VERSION = '0.22.44';
+const PAGE_SIM_VERSION = '0.22.45';
 function applyState(st) {
   if (st && st.simVersion && st.simVersion !== PAGE_SIM_VERSION) {
     location.reload();

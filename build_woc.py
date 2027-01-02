@@ -53,7 +53,7 @@ common_flags = [
     '-O2', '-DNDEBUG', '-fvisibility=hidden',
     '-ffunction-sections', '-fdata-sections', '-Wl,--gc-sections',
     '-Wl,--dynamic-linker=/lib/ld-linux-x86-64.so.2', '-s',
-    '-pthread', '-DWOC_VERSION="0.22.44"',
+    '-pthread', '-DWOC_VERSION="0.22.45"',
     *fields('CPPFLAGS'),
     '-isystem', '../cluster-render/dcsm/third_party/vsomeip/interface',
 ]
