@@ -110,30 +110,45 @@ struct CardSpan {
     BgStats bg;
 };
 
-/* Find all horizontally uniform card strips (>= 180px) inside [rx0..rx1] on row yTop,
- * supporting dark solid cards, daytime white cards, AND translucent CarPlay frosted glass! */
+/* Find all horizontally uniform turn-card strips (>= 320px on 1920px wide CID) inside [rx0..rx1],
+ * checking BOTH yTop AND yBot rows simultaneously so small map pills (e.g. 130px "减速" badge)
+ * cannot merge with dark map tiles into a fake turn card. */
 std::vector<CardSpan> findCardSpans(const uint8_t *frame, uint32_t fw, uint32_t fh, PixelFormat fmt,
                                     uint32_t rx0, uint32_t rx1, uint32_t yTop, uint32_t yBot,
                                     bool allowFrosted) {
     std::vector<CardSpan> spans;
-    if (rx1 <= rx0 + 180 || yBot >= fh) return spans;
-    const int maxStepDist = allowFrosted ? 30 : 18;
+    const uint32_t minSpanW = std::max<uint32_t>(260, fw / 7); /* ~274 px on 1920px CID; real turn cards are 480..740 px, '减速' pill is ~140 px */
+    if (rx1 <= rx0 + minSpanW || yBot >= fh) return spans;
+    const int maxStepDist = allowFrosted ? 28 : 18;
+    const int maxTopBotDist = allowFrosted ? 36 : 22;
 
     uint32_t x = rx0;
-    while (x + 180 <= rx1) {
-        const Rgb seed = readPx(frame, fw, x, yTop, fmt);
-        Rgb runRef = seed;
+    while (x + minSpanW <= rx1) {
+        const Rgb seedT = readPx(frame, fw, x, yTop, fmt);
+        const Rgb seedB = readPx(frame, fw, x, yBot, fmt);
+        if (colorDist(seedT, seedB) > maxTopBotDist) {
+            x += 8;
+            continue;
+        }
+        Rgb refT = seedT, refB = seedB;
         uint32_t ex = x + 4;
         int bad = 0;
         while (ex < rx1) {
-            const Rgb p = readPx(frame, fw, ex, yTop, fmt);
-            /* Allow gentle gradient across translucent frosted glass while breaking at card borders */
-            if (colorDist(p, runRef) <= maxStepDist && colorDist(p, seed) <= maxStepDist + 22) {
+            const Rgb pt = readPx(frame, fw, ex, yTop, fmt);
+            const Rgb pb = readPx(frame, fw, ex, yBot, fmt);
+            /* Require BOTH top and bottom borders to stay uniform and match each other */
+            const bool okT = colorDist(pt, refT) <= maxStepDist && colorDist(pt, seedT) <= maxStepDist + 22;
+            const bool okB = colorDist(pb, refB) <= maxStepDist && colorDist(pb, seedB) <= maxStepDist + 22;
+            const bool okTB = colorDist(pt, pb) <= maxTopBotDist;
+            if (okT && okB && okTB) {
                 bad = 0;
                 if (allowFrosted) {
-                    runRef.r = (uint8_t)(((int)runRef.r * 3 + (int)p.r) >> 2);
-                    runRef.g = (uint8_t)(((int)runRef.g * 3 + (int)p.g) >> 2);
-                    runRef.b = (uint8_t)(((int)runRef.b * 3 + (int)p.b) >> 2);
+                    refT.r = (uint8_t)(((int)refT.r * 3 + (int)pt.r) >> 2);
+                    refT.g = (uint8_t)(((int)refT.g * 3 + (int)pt.g) >> 2);
+                    refT.b = (uint8_t)(((int)refT.b * 3 + (int)pt.b) >> 2);
+                    refB.r = (uint8_t)(((int)refB.r * 3 + (int)pb.r) >> 2);
+                    refB.g = (uint8_t)(((int)refB.g * 3 + (int)pb.g) >> 2);
+                    refB.b = (uint8_t)(((int)refB.b * 3 + (int)pb.b) >> 2);
                 }
             } else {
                 if (++bad >= 3) break;
@@ -141,13 +156,16 @@ std::vector<CardSpan> findCardSpans(const uint8_t *frame, uint32_t fw, uint32_t 
             ex += 4;
         }
         const uint32_t runEnd = (ex > (uint32_t)(bad * 4)) ? (ex - bad * 4) : x;
-        if (runEnd > x + 180) {
+        if (runEnd >= x + minSpanW) {
             const BgStats bg = sampleStripBg(frame, fw, fh, fmt, x + 10, runEnd - 10, yTop, yBot, allowFrosted);
             if (bg.valid) {
                 spans.push_back({x, runEnd, bg});
             }
+            /* Advance by half the span so a map-blended prefix never skips the true card span! */
+            x = std::max(x + 64, (x + runEnd) / 2);
+        } else {
+            x = std::max(x + 8, ex);
         }
-        x = std::max(x + 8, ex);
     }
     return spans;
 }
@@ -518,8 +536,10 @@ StripCandidate findLaneStripInRoi(const uint8_t *frame, uint32_t fw, uint32_t fh
                     }
 
                     /* Validate lane-bar structure WITHOUT fragile exact-direction guessing:
-                     *  - Reject dense Chinese-text rows (e.g. "1.5 公里" / "进入 晨晖大桥高架") unless separated by >= 2 lane dividers (e.g. 6x |可变|)!
-                     *  - Accept whenever >= 1 clean arrow-like icon exists AND dense text is < 60% of the row, OR >= 2 vertical lane dividers! */
+                     *  - Reject 2-character Chinese labels (e.g. "减速", "限速", "禁行") when no lane divider exists:
+                     *    a genuine 2-lane arrow bar has BOTH glyphs arrow-like, zero dense Chinese chars, and >=1 classified arrow.
+                     *  - For 3..8 lanes without dividers, require >=2 arrow-like icons and <=30% dense chars (allows 1 "可变" among 4+ lanes).
+                     *  - For divided variable lanes (e.g. "↑|可变" or 6x "|可变|"), allow >=1 divider with arrow OR >=2 dividers. */
                     int arrowLikeCnt = 0, denseTextCnt = 0, clsCnt = 0;
                     for (const auto &r : cluster) {
                         ColumnRun rr = r;
@@ -531,9 +551,11 @@ StripCandidate findLaneStripInRoi(const uint8_t *frame, uint32_t fw, uint32_t fh
                         if (!gs.glyph.unclassified) clsCnt++;
                     }
                     const int nGlyphs = (int)cluster.size();
-                    const bool validArrows = (arrowLikeCnt >= 1 && denseTextCnt * 10 <= nGlyphs * 5);
+                    const bool validTwoArrows = (nGlyphs == 2 && denseTextCnt == 0 && arrowLikeCnt == 2 && clsCnt >= 1);
+                    const bool validMultiArrows = (nGlyphs >= 3 && arrowLikeCnt >= 2 && denseTextCnt * 10 <= nGlyphs * 3);
+                    const bool validDividedArrow = (clusterDivs >= 1 && arrowLikeCnt >= 1 && nGlyphs >= 2);
                     const bool validDividedVars = (clusterDivs >= 2 && nGlyphs >= 2 && denseTextCnt >= 1);
-                    if (!validArrows && !validDividedVars) continue;
+                    if (!validTwoArrows && !validMultiArrows && !validDividedArrow && !validDividedVars) continue;
                     /* Reject high-spread border/road-text straddle strips (spr > 16) that have
                      * zero classified directional arrows and fewer than 2 vertical lane dividers. */
                     if (bg.spread > 16.0f && clsCnt == 0 && clusterDivs < 2) continue;
