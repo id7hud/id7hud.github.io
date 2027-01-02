@@ -626,33 +626,33 @@ void MapFeeds::send_hud_card()
                         const uint8_t *p10 = &vision_lane_raw_[((size_t)y0 * vision_lane_rw_ + (size_t)x1) * 4];
                         const uint8_t *p01 = &vision_lane_raw_[((size_t)y1 * vision_lane_rw_ + (size_t)x0) * 4];
                         const uint8_t *p11 = &vision_lane_raw_[((size_t)y1 * vision_lane_rw_ + (size_t)x1) * 4];
-                        float ch[4];
-                        for (int k = 0; k < 4; k++) {
-                            const float top = p00[k] * (1.0f - fx) + p10[k] * fx;
-                            const float bot = p01[k] * (1.0f - fx) + p11[k] * fx;
-                            ch[k] = top * (1.0f - fy) + bot * fy;
-                        }
+                        const float w00 = (1.0f - fx) * (1.0f - fy) * (float)p00[3];
+                        const float w10 = fx * (1.0f - fy) * (float)p10[3];
+                        const float w01 = (1.0f - fx) * fy * (float)p01[3];
+                        const float w11 = fx * fy * (float)p11[3];
+                        const float wsum = w00 + w10 + w01 + w11;
+                        const float a_bilin = (1.0f - fy) * ((1.0f - fx) * p00[3] + fx * p10[3])
+                                            + fy * ((1.0f - fx) * p01[3] + fx * p11[3]);
                         uint8_t *dst = &hud_speed_arrow_[((size_t)(dy + y_pad) * lw + (size_t)dx) * 4];
-                        if (ch[3] < 24.0f) {
+                        if (a_bilin < 20.0f || wsum <= 1.0f) {
                             dst[0] = dst[1] = dst[2] = dst[3] = 0;
                         } else {
-                            /* Pure neutral achromatic luminance (zero yellow/purple cast!),
-                             * tinted with user's chosen hud_arrow_col on recommended bright pixels. */
-                            const float lum = 0.299f * ch[0] + 0.587f * ch[1] + 0.114f * ch[2];
-                            const bool is_active = (lum >= 218.0f);
-                            const float a_out = is_active ? std::min(255.0f, ch[3] * 1.12f)
-                                                          : std::min(215.0f, ch[3] * 1.15f);
+                            /* Alpha-weighted bilinear luma prevents dark edge halos around white arrows,
+                             * paired with per-lane uniform coloring: recommended = pure pal (white),
+                             * non-recommended = crisp uniform cool silver-blue {126,186,214} matching vector lanes. */
+                            const float lum_true = (p00[0] * w00 + p10[0] * w10 + p01[0] * w01 + p11[0] * w11) / wsum;
+                            const bool is_active = (lum_true >= 200.0f);
                             if (is_active) {
                                 dst[0] = pal[0];
                                 dst[1] = pal[1];
                                 dst[2] = pal[2];
+                                dst[3] = (uint8_t)std::min(255.0f, a_bilin * 1.08f);
                             } else {
-                                const uint8_t g = (uint8_t)std::min(210.0f, std::max(140.0f, lum * 1.05f));
-                                dst[0] = g;
-                                dst[1] = g;
-                                dst[2] = g;
+                                dst[0] = 126;
+                                dst[1] = 186;
+                                dst[2] = 214;
+                                dst[3] = (uint8_t)std::min(210.0f, a_bilin * 1.05f);
                             }
-                            dst[3] = (uint8_t)a_out;
                         }
                     }
                 }

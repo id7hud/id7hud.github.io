@@ -1063,13 +1063,9 @@ int serve(Config cfg)
         const bool studio_open = (control.owner_fd() >= 0);
         const bool preview_on = feed.hud_preview_on();
         static bool prev_studio_open = false;
-        static int64_t studio_closed_until_ms = 0;
         if (studio_open && !prev_studio_open) {
             /* Instantly clear any active CID vision lanes when entering Settings UI */
             feed.set_vision_lanes("", nullptr, 0, 0, false);
-        } else if (!studio_open && prev_studio_open) {
-            /* Give BMW HMI 1.5s to finish animating from Settings back to CarPlay */
-            studio_closed_until_ms = now + 1500;
         }
         prev_studio_open = studio_open;
         if (!guiding_now || (!id8 && alt_state != AltScreen::Connected)) {
@@ -1082,23 +1078,20 @@ int serve(Config cfg)
         } else {
             nav_stopped_ms = -1;
             /* Never let Settings HUD 20s preview mock lanes poison seen_native_lanes! */
-            if (!preview_on && !studio_open && !feed.maneuver().lanes.empty() && !seen_native_lanes) {
+            if (!preview_on && !feed.maneuver().lanes.empty() && !seen_native_lanes) {
                 seen_native_lanes = true;
                 log_info("guidance: native CarPlay/SOMEIP lanes active; CID vision kept dormant for this navigation");
             }
         }
-        /* Strict CID vision gate: ONLY capture while CarPlay (Amap) is actively navigating
-         * (never idle, never BMW native nav, never while Studio Settings UI / HUD preview is open,
-         * and when within 1500m of an intersection where Amap shows lane guidance). */
-        const int vision_dist_m = maneuver_distance_m(feed.maneuver());
-        const int vision_trig_m = feed.hud_trigger_m() + 400;
-        const int vision_max_m = vision_trig_m > 1500 ? vision_trig_m : 1500;
-        const bool near_junction = (vision_dist_m >= 0 && vision_dist_m <= vision_max_m);
+        /* Continuous CarPlay CID vision gate: run throughout active CarPlay navigation
+         * (including straight-through intersections >1.5 km from next turn, even when
+         * hud_map_mode=1 hides the HUD map between turns, and even if Settings App
+         * remains connected in background after returning to CarPlay). Non-CarPlay screens
+         * (Settings UI / iDrive menu) are cleanly gated by hasCarPlayLeftDock() + 2-frame debounce. */
         const bool carplay_guiding = guided && guidance.guiding() == 1 &&
                                      guidance.provider() == 1 && !guidance.bmw_route();
-        const bool studio_grace = (now < studio_closed_until_ms);
-        const bool want_vision = !id8 && carplay_guiding && !studio_open && !studio_grace && !preview_on &&
-                                 near_junction && !seen_native_lanes && feed.hud_enabled_on() &&
+        const bool want_vision = !id8 && carplay_guiding && !preview_on &&
+                                 !seen_native_lanes && feed.hud_enabled_on() &&
                                  feed.hud_show_lanes_on() && feed.maneuver().lanes.empty();
         const std::string turn_key = std::to_string((int)feed.maneuver().kind) + "|" + feed.maneuver().road;
         cid_vision.tick(now, want_vision, turn_key, &feed);
@@ -1261,11 +1254,11 @@ int serve(Config cfg)
             }
             producer.track_keyframe_wait(now);
             /* While the picture is lost or damaged on CarPlay's cluster stream —
-             * or when a CarPlay navigation app (such as Baidu Maps) stops pushing
-             * alternate-screen frames for >= 10 s while navigation stays active
-             * — ask carplay to request a keyframe / ShowUI wakeup (keyframe_ask.h). */
+             * or when a CarPlay navigation app stops pushing alternate-screen
+             * frames for >= 5 s while navigation stays active (e.g. after Siri /
+             * phone audio interrupt) — ask carplay for a keyframe / ShowUI wakeup. */
             const bool stream_stalled = guiding_now && !id8 && alt_state == AltScreen::Connected &&
-                                        producer.last_frame_ms() >= 0 && (now - producer.last_frame_ms() >= 10000);
+                                        producer.last_frame_ms() >= 0 && (now - producer.last_frame_ms() >= 5000);
             std::string ask_line;
             const KeyframeAsk::Ask ask = keyframe_ask.sample(
                 now, producer.stream_lost() || producer.keyframe_stall_ms(now) >= StreamHealth::kLostMs || stream_stalled,

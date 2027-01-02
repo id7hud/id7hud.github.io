@@ -639,12 +639,18 @@ LaneCutout extractCutout(const uint8_t *frame, uint32_t fw, uint32_t fh,
         colBg[x] = lumaOf(colBgRgb[x]);
     }
 
-    int maxDl = 48;
-    for (uint32_t y = 0; y < h; y++) {
-        for (uint32_t x = 0; x < w; x++) {
-            const int lum = lumaOf(readPx(frame, fw, cand.bx0 + x, cand.by0 + y, fmt));
-            const int dl = cand.bg.darkOnLight ? (colBg[x] - lum) : (lum - colBg[x]);
-            if (dl > maxDl) maxDl = dl;
+    int bestRunContrast = 38;
+    for (const auto &r : cand.runs) {
+        if (r.p85Contrast > bestRunContrast) bestRunContrast = r.p85Contrast;
+    }
+    /* Per-lane uniform active map: avoids frosted-glass vertical gradients slicing
+     * a dim non-recommended arrow into a bright white head + dim gray stem! */
+    std::vector<uint8_t> colActive(w, 0);
+    for (const auto &r : cand.runs) {
+        if (r.p85Contrast >= (int)((float)bestRunContrast * 0.72f)) {
+            const uint32_t x0 = r.x0 > 3 ? r.x0 - 3 : 0;
+            const uint32_t x1 = std::min(w, r.x1 + 3);
+            for (uint32_t x = x0; x < x1; x++) colActive[x] = 1;
         }
     }
 
@@ -661,18 +667,11 @@ LaneCutout extractCutout(const uint8_t *frame, uint32_t fw, uint32_t fh,
             }
             const size_t o = ((size_t)y * w + x) * 4;
             if (a > 0) {
-                /* Map relative contrast smoothly to pure achromatic white (recommended) vs
-                 * clean neutral silver-gray (non-recommended): ZERO yellow/purple color cast! */
-                const float norm = std::min(1.0f, (float)std::max(0, dl) / (float)maxDl);
-                uint8_t v;
-                int outA = a;
-                if (norm >= 0.72f) {
-                    v = 255;
-                } else {
-                    const float t = norm / 0.72f;
-                    v = clampU8((int)(136.0f + t * 72.0f)); /* 136..208 neutral silver-gray */
-                    outA = (a * 215) >> 8;
-                }
+                /* Uniform per-lane luminance: recommended lane = pure crisp white (255),
+                 * non-recommended lane / divider = uniform neutral dim silver (148). */
+                const bool activeLane = (colActive[x] != 0);
+                const uint8_t v = activeLane ? 255 : 148;
+                const int outA = activeLane ? a : ((a * 178) >> 8);
                 out.rgba[o + 0] = v;
                 out.rgba[o + 1] = v;
                 out.rgba[o + 2] = v;
@@ -707,12 +706,12 @@ DetectionResult AmapLaneDetector::detect(const uint8_t *frame, uint32_t fw, uint
         return res;
     }
 
-    /* Strict lane-strip ROIs (skip turn-card headline & road-name divider rows above!)
-     * - split_right: bottom lane sub-bar of CarPlay Split-Screen top-right card (y=38%..56%, real bars at y=289..325)
+    /* Strict lane-strip ROIs (skip turn-card headline above AND CarPlay Music card below!)
+     * - split_right: bottom lane sub-bar of CarPlay Split-Screen top-right card (y=38%..49.5%, real bars at y=285..335; Music card starts at y>=341)
      * - full_left:   bottom lane strip of CarPlay Full-Screen top-left turn card (y=24%..50%) */
     static const Roi kRois[2] = {
-        {"split_right", 0.46f, 0.38f, 0.96f, 0.56f, true},
-        {"full_left",   0.05f, 0.24f, 0.54f, 0.50f, true},
+        {"split_right", 0.46f, 0.38f, 0.96f, 0.495f, true},
+        {"full_left",   0.05f, 0.24f, 0.54f, 0.50f,  true},
     };
 
     StripCandidate winner;
