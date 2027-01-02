@@ -94,9 +94,13 @@ private:
 
     uint32_t w_ = 0, h_ = 0, dw_ = 0, dh_ = 0;
     uint32_t crop_x_ = 0, crop_y_ = 0, crop_w_ = 0, crop_h_ = 0;   /* the part scaled; all of it without a crop */
+    uint32_t mid_w_ = 0, mid_h_ = 0; /* 1.5x intermediate SSAA dimensions for balanced CPU & silky HUD AA */
+    bool has_mid_ = false;
     unsigned bits_ = 0;
     uint8_t rlut_[256] = {};
     Axis yx_, yy_, cx_, cy_;
+    Axis yx1_, yy1_, cx1_, cy1_;     /* stage 1: crop -> 1.5x mid */
+    Axis yx2_, yy2_, cx2_, cy2_;     /* stage 2: 1.5x mid -> dst */
     std::vector<uint16_t> rows_;   /* ring buffer of horizontal-pass rows, scaled 256 */
     std::vector<uint32_t> acc_;    /* one output row's vertical sums (scalar fallback) */
     uint32_t radius_ = 0;

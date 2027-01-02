@@ -534,6 +534,9 @@ StripCandidate findLaneStripInRoi(const uint8_t *frame, uint32_t fw, uint32_t fh
                     const bool validArrows = (arrowLikeCnt >= 1 && denseTextCnt * 10 <= nGlyphs * 5);
                     const bool validDividedVars = (clusterDivs >= 2 && nGlyphs >= 2 && denseTextCnt >= 1);
                     if (!validArrows && !validDividedVars) continue;
+                    /* Reject high-spread border/road-text straddle strips (spr > 16) that have
+                     * zero classified directional arrows and fewer than 2 vertical lane dividers. */
+                    if (bg.spread > 16.0f && clsCnt == 0 && clusterDivs < 2) continue;
 
                     BgStats candBg = bg;
                     candBg.darkOnLight = darkOnLight;
@@ -704,11 +707,11 @@ DetectionResult AmapLaneDetector::detect(const uint8_t *frame, uint32_t fw, uint
         return res;
     }
 
-    /* Strict lane-strip ROIs (skip turn-card headline text rows above, cover both 1-line & 2-line cards!)
-     * - split_right: bottom lane sub-bar of CarPlay Split-Screen top-right card (y=33%..56%)
+    /* Strict lane-strip ROIs (skip turn-card headline & road-name divider rows above!)
+     * - split_right: bottom lane sub-bar of CarPlay Split-Screen top-right card (y=38%..56%, real bars at y=289..325)
      * - full_left:   bottom lane strip of CarPlay Full-Screen top-left turn card (y=24%..50%) */
     static const Roi kRois[2] = {
-        {"split_right", 0.46f, 0.33f, 0.96f, 0.56f, true},
+        {"split_right", 0.46f, 0.38f, 0.96f, 0.56f, true},
         {"full_left",   0.05f, 0.24f, 0.54f, 0.50f, true},
     };
 

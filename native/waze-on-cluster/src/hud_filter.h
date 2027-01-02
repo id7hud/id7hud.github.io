@@ -149,8 +149,8 @@ inline bool hud_filter_frame(uint8_t *d, int w, int h, const HudFilter &f, std::
     uint8_t *const rgb_buf = scratch.data() + (size_t)n * 3;
     std::memset(sig_buf, 0, (size_t)n);
 
-    /* Resolution scale factor: 2 for full-res CarPlay (~700..1088 px wide), 1 for HUD-res (~300..520 px). */
-    const int sr = w >= 640 ? 2 : 1;
+    /* Resolution scale factor: 2 for full-res CarPlay (>=720 px wide), 1 for 1.5x SSAA (~636 px) or HUD-res (~424 px). */
+    const int sr = w >= 720 ? 2 : 1;
 
     int hist[32] = {};
     int htotal = 0;
@@ -234,8 +234,8 @@ inline bool hud_filter_frame(uint8_t *d, int w, int h, const HudFilter &f, std::
                              : (w < 320 ? std::max(10, std::min(22, w / 10)) : std::max(14, std::min(26, w / 22)));
     const int dspan = std::max(7, span * 7 / 10);
     /* Short-range contrast span for compact traffic-light lamps & floating badges. */
-    const int sig_span = sr == 2 ? 18 : (w < 320 ? 7 : 9);
-    const int sig_dspan = sr == 2 ? 13 : (w < 320 ? 5 : 7);
+    const int sig_span = sr == 2 ? 18 : (w >= 520 ? 12 : (w < 320 ? 7 : 9));
+    const int sig_dspan = sr == 2 ? 13 : (w >= 520 ? 9 : (w < 320 ? 5 : 7));
     /* Local 3D-road bilateral contrast spans (wider than a lane line, narrower than a lane). */
     const int r1 = 2 * sr;
     const int r2 = 4 * sr;
@@ -569,8 +569,10 @@ inline bool hud_filter_frame(uint8_t *d, int w, int h, const HudFilter &f, std::
      *    digits ("28", "19", "下轮 15") inside the dark traffic-light capsule even when cut=210,
      *    strictly gated on adjacent dark capsule housing (<=122) so daytime bg never leaks! */
     const int gr = 3 * sr;
-    const int pill_l = 8 * sr, pill_r = 18 * sr, pill_y = 4 * sr;
-    const int dark_chk = 3 * sr;
+    const int pill_l = (w >= 520 && sr == 1) ? 12 : (8 * sr);
+    const int pill_r = (w >= 520 && sr == 1) ? 24 : (18 * sr);
+    const int pill_y = (w >= 520 && sr == 1) ? 6 : (4 * sr);
+    const int dark_chk = (w >= 520 && sr == 1) ? 4 : (3 * sr);
     if (sig_count > 0 && sig_count < n / 12) {
         const int digit_l_lo = day ? std::min(228, std::max(142, bg - 34)) : std::min(186, bg + 24);
         const int digit_l_hi = std::min(254, digit_l_lo + 32);
