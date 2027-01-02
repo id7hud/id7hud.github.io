@@ -12,9 +12,9 @@ MTIME = 1792281600  # fixed deterministic mtime
 
 GH_OWNER = os.environ.get('G38_GH_OWNER', 'id7hud')
 GH_REPO = os.environ.get('G38_GH_REPO', 'id7hud.github.io')
-WOC_VER = '0.22.45'
-APP_VER = '0.12.56'
-CR_VER = '0.11.6'
+WOC_VER = '0.22.46'
+APP_VER = '0.12.57'
+CR_VER = '0.11.17'
 IG_VER = '1.3.1'
 IG_SRC = P(os.environ.get('G38_IG_SRC', str(ROOT.parent / 'upstream-original' / 'idrive7-apps' / 'kit' / 'renderd' / 'inputgate' / 'tool')))
 
@@ -46,7 +46,7 @@ replacements = {
 
 members = []
 comp_json = None
-with tarfile.open(UP / 'waze-on-cluster@0.21.1.tgz', 'r:gz') as tf:
+with tarfile.open(UP / 'waze-on-cluster@0.21.17.tgz', 'r:gz') as tf:
     for ti in tf.getmembers():
         if not ti.isfile():
             continue

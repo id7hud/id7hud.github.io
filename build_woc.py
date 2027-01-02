@@ -24,7 +24,6 @@ def run(*args, cwd=WOC):
 
 stubs = []
 for name, lib in [
-    ('mfx', 'libmfxhw64.so'),
     ('va', 'libva.so.1'),
     ('va-drm', 'libva-drm.so.1'),
     ('ias_avb', 'libias-media_transport-avb_ufipc_bridge.so.1'),
@@ -37,9 +36,12 @@ for name, lib in [
             sp.run([sys.executable, str(CR / 'tools' / 'ramses_abi.py'), 'stub-source', str(WOC / 'abi' / f'lib{name}.symbols')], stdout=f, check=True)
         run('cc', *target, '-shared', '-fPIC', '-Wl,-soname,' + lib, str(c), '-o', str(p))
 
-mk = (WOC / 'Makefile').read_text(encoding='utf-8').replace('\\\n', ' ').replace('$(KIT)', '../cluster-render/kit').replace('$(CR)', '../cluster-render')
+mk = (WOC / 'Makefile').read_text(encoding='utf-8').replace('\r\n', '\n').replace('\\\n', ' ')
 def fields(k):
     return re.search('^' + k + r'\s*=\s*(.*)', mk, re.M).group(1).split()
+
+decoder_str = ' '.join(fields('DECODER'))
+mk = mk.replace('$(DECODER)', decoder_str).replace('$(KIT)', '../cluster-render/kit').replace('$(CR)', '../cluster-render')
 
 src = fields('WOC_SRC') + fields('CR_SRC') + fields('SRC')[2:]
 cpp_srcs = [s for s in src if not s.endswith('.c')]
@@ -50,10 +52,10 @@ out_bin = BUILD / 'waze-on-cluster'
 # GCC 7 libstdc++ headers & libstdc++.so.6 so dlopen("libvsomeip3.so.3") in
 # guidance_link.cpp matches BMW MGU's exact GCC CXX11 libstdc++ ABI!
 common_flags = [
-    '-O2', '-DNDEBUG', '-fvisibility=hidden',
+    '-O3', '-msse4.2', '-mpopcnt', '-DNDEBUG', '-fvisibility=hidden',
     '-ffunction-sections', '-fdata-sections', '-Wl,--gc-sections',
     '-Wl,--dynamic-linker=/lib/ld-linux-x86-64.so.2', '-s',
-    '-pthread', '-DWOC_VERSION="0.22.45"',
+    '-pthread', '-DWOC_VERSION="0.22.46"',
     *fields('CPPFLAGS'),
     '-isystem', '../cluster-render/dcsm/third_party/vsomeip/interface',
 ]
@@ -95,6 +97,7 @@ with open(out_bin, 'rb') as f:
     print('PT_INTERP:', interp)
     print('DT_NEEDED:', needed)
     assert 'libstdc++.so.6' in needed, 'MUST dynamically link libstdc++.so.6 for libvsomeip3.so.3 ABI compatibility!'
+    assert not any('mfx' in n.lower() for n in needed), f'Unexpected legacy libmfx in DT_NEEDED: {needed}'
     assert not any('libc++' in n.lower() for n in needed), f'Unexpected libc++ in DT_NEEDED: {needed}'
     assert not any('vsomeip' in n.lower() for n in needed), f'Unexpected vsomeip in DT_NEEDED: {needed}'
     assert b'_ZNSt3__1' not in raw, 'FATAL: libc++ symbols leaked into binary!'

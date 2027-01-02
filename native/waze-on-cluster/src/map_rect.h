@@ -72,8 +72,6 @@ inline bool host_crop(const MapRect &q, uint32_t fw, uint32_t fh, const MapRect 
         const double v = r0 + (q0 + f * qs / fs - s0) * rs / ss;
         return (int64_t)std::lround(v < r0 ? r0 : v > (double)r0 + rs ? (double)r0 + rs : v);
     };
-    if (!src.w || !src.h)
-        return false;
     const int64_t px0 = edge(out->x, fw, q.x, q.w, src.x, src.w, rect.x, rect.w),
                   px1 = edge(out->x + out->w, fw, q.x, q.w, src.x, src.w, rect.x, rect.w),
                   py0 = edge(out->y, fh, q.y, q.h, src.y, src.h, rect.y, rect.h),
@@ -84,7 +82,7 @@ inline bool host_crop(const MapRect &q, uint32_t fw, uint32_t fh, const MapRect 
     return true;
 }
 
-/* hosted_vpp_scale: the part of a decoded frame that the decoder's VPP makes
+/* hosted_vpp_scale: the part of a decoded frame that the decoder makes
  * instead of the whole frame, at dw x dh: a host's part of the map
  * (host_crop), at the size MapFeed would scale it to on the CPU. Unset (dw
  * 0): the whole frame, as without the setting. */

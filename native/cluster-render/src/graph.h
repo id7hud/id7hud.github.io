@@ -875,7 +875,7 @@ public:
      * over a scene file"): a camera and passes of its own, which never clear,
      * at render orders from *order up, one a pass; null order: from one past
      * the file's highest. Its flush() flushes this scene, edits included. It
-     * borrows the scene: it goes after this FileScene, never before. Null
+     * borrows the scene, so destroy the Graph before this FileScene. Null
      * with *err where the backend draws nothing over a file. */
     virtual std::unique_ptr<Graph> layers(const int32_t *, std::string *err)
     {
@@ -938,6 +938,8 @@ public:
 /* The default vertex shader: a_position over the quad, v_uv from its
  * top-left. */
 extern const char *const kQuadVertexShader;
+/* The same for a GLSL ES 3.00 fragment shader. */
+extern const char *const kQuadVertexShader300;
 
 /* The render passes a backend with ordered passes draws the scene in: each
  * view in a pass of its own, and the quads between two views sharing one.

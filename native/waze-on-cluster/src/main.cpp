@@ -276,8 +276,8 @@ public:
             }
             if (pct != msg.end()) {
                 handled = true;
-                const long v = std::strtol(pct->second.c_str(), nullptr, 10);
-                if (v == 0 || (v >= 20 && v <= 100)) {
+                long v;
+                if (parse_control_integer(pct->second, &v) && (v == 0 || (v >= 20 && v <= 100))) {
                     log_info("hud: map %ld%% wide", v);
                     feeds_->set_hud_width((unsigned)v);
                 } else {
@@ -287,13 +287,14 @@ public:
             /* and where it is: moved from the centre, in HUD pixels (-800..800 each; held inside the HUD) */
             if (hx != msg.end() || hy != msg.end()) {
                 handled = true;
-                const long x = hx != msg.end() ? std::strtol(hx->second.c_str(), nullptr, 10) : feeds_->hud_offset_x();
-                const long y = hy != msg.end() ? std::strtol(hy->second.c_str(), nullptr, 10) : feeds_->hud_offset_y();
-                if (x >= -800 && x <= 800 && y >= -800 && y <= 800) {
+                long x = feeds_->hud_offset_x(), y = feeds_->hud_offset_y();
+                if ((hx == msg.end() || parse_control_integer(hx->second, &x)) &&
+                    (hy == msg.end() || parse_control_integer(hy->second, &y)) &&
+                    x >= -800 && x <= 800 && y >= -800 && y <= 800) {
                     log_info("hud: map moved %+ld,%+ld from the centre", x, y);
                     feeds_->set_hud_offset((int)x, (int)y);
                 } else {
-                    log_warn("hud: offset %ld,%ld out of range (-800..800)", x, y);
+                    log_warn("hud: offsets must be integers from -800 to 800");
                 }
             }
             /* and whether it stays shown over BMW's pop-ups */
@@ -464,9 +465,6 @@ public:
         log_seq_ = 0;
         last_.clear();
     }
-    /* The map does not depend on the app: it stays while CarPlay is on the
-     * CID and the app's page is hidden. */
-    void on_owner_gone() override {}
 
     /* The navigation's next manoeuvre (guidance_link.h); none while it
      * does not guide. */
@@ -799,7 +797,7 @@ int serve(Config cfg)
         {"hud_bg_gain", 70, 140},   {"hud_bg_top", 0, 120},          {"hud_bg_bottom", 0, 120},   {"hud_bg_left", 0, 120},     {"hud_bg_right", 0, 120},   {"hud_bg_side", 0, 120},
         {"freeze_ms", 0, 600000},   {"freeze_min_fps", 1, 60},       {"alt_screen_port", 0, 65535},
         {"idle_ms", 1000, 600000},  {"blank_ms", 1000, 600000},
-        {"alt_screen_uid", 0, 4294967294L}, {"gpu_copy", 0, 1},   {"hosted_vpp_scale", 0, 1},
+        {"alt_screen_uid", 0, 4294967294L}, {"hosted_vpp_scale", 0, 1},
         {"always_packed", 0, 1},     {"map_updates", 0, 1}};
     for (const Range &r : ranges)
         if (cfg.num(r.key) < r.lo || cfg.num(r.key) > r.hi) {
@@ -807,7 +805,6 @@ int serve(Config cfg)
             return 1;
         }
     vc.tex_level_bits = (uint32_t)cfg.num("tex_level_bits");
-    vc.gpu_copy = cfg.num("gpu_copy") == 1;
     vc.stall_ms = (int)cfg.num("stall_ms");
     vc.picture_fps = (unsigned)cfg.num("picture_fps");
     if (vc.picture_fps) {
@@ -906,15 +903,14 @@ int serve(Config cfg)
     fc.hud_filter.right = (int)cfg.num("hud_bg_right");
     fc.vpp_scale = cfg.num("hosted_vpp_scale") == 1;
     if (fc.vpp_scale)
-        log_info("hosted_vpp_scale: a host's part of the map is cropped and scaled by VPP, on the GPU");
+        log_info("hosted_vpp_scale: a host's part of the map is cropped and scaled by the decoder, on the GPU");
     fc.always_packed = cfg.num("always_packed") == 1;
     if (fc.always_packed)
-        log_info("always_packed: every update of the cluster map as packed 4x4 blocks");
-    fc.scaled_level_bits = vc.tex_level_bits;
+        log_info("always_packed: every update of the cluster map packed");
     fc.video.w = vc.tex_width;
     fc.video.h = vc.tex_height;
     fc.video.fps = (unsigned)cfg.num("target_fps");
-    fc.video.level_bits = 0;   /* rounded in the decoder's packing (video_producer.h) */
+    fc.video.level_bits = vc.tex_level_bits;   /* the renderer's: what makes no difference, or is rounded away */
     fc.video.dirty_threshold = (unsigned)cfg.num("dirty_threshold");
     fc.video.settle_ms = (unsigned)cfg.num("dirty_settle_ms");
     fc.video.map_updates = cfg.num("map_updates") == 1;
@@ -982,7 +978,8 @@ int serve(Config cfg)
     int64_t last_status_report = -1;
     uint32_t errs_logged = 0;
     int64_t errs_logged_ms = -60000;
-    const AltScreen alt((uint16_t)cfg.num("alt_screen_port"), (uint32_t)cfg.num("alt_screen_uid"));
+    AltScreen alt((uint16_t)cfg.num("alt_screen_port"), (uint32_t)cfg.num("alt_screen_uid"), {"/proc/net/tcp6", "/proc/net/tcp"},
+                  "/proc/net/snmp");
     StreamLiveness liveness(vc.stall_ms);
     NativeSession native;
     HighArea high_area;
@@ -1009,6 +1006,7 @@ int serve(Config cfg)
     bool map_aa = false;   /* the map is Android Auto's, as far as can be told */
     std::vector<pollfd> p;
     p.reserve(8);
+    int exit_code = 0;
     for (;;) {
         if (!guidance_tried) {
             guidance_tried = true;
@@ -1102,10 +1100,15 @@ int serve(Config cfg)
         uint32_t frame_w = 0, frame_h = 0;
         HudPart hud_part;
         if (producer.take(&frame, &id, &same, &part, &frame_w, &frame_h, &hud_part)) {
-            if (!same && share.wanted())
+            const std::shared_ptr<const cr::Picture> picture = producer.take_picture();
+            if (!same && !picture && share.wanted())
                 share.put(frame, frame_w, frame_h, part, id, now);
             if (same) {
                 feed.repeat(id, now);
+            } else if (picture) {
+                if (!part.set())
+                    feed.set_frame_size(frame_w, frame_h, hud_part);
+                feed.offer_picture(picture, id, part, now);
             } else if (part.set()) {
                 feed.offer_part(&frame, id, part, now);
             } else {
@@ -1180,6 +1183,21 @@ int serve(Config cfg)
                                                : picture_rate(vc.picture_fps, fps_cap, target_fps, picture_floor));
         if (fc.vpp_scale)
             producer.set_part(feed.part());
+        /* In the GPU's memory as long as nobody needs the pixels here: the
+         * apps that read the map's pictures do (picture_share.h). iDrive
+         * 7's renderer alone takes them. */
+        producer.want_pictures(!id8 && !share.wanted() && feed.wants_pictures());
+        const std::shared_ptr<const cr::PictureSet> set = producer.pictures();
+        producer.use_pictures(!share.wanted() && feed.pictures(set) ? set : nullptr);
+        /* No way back to system memory from a failure: that would hide it. */
+        const std::string failure = !producer.failure().empty() ? producer.failure()
+                                    : feed.cluster()            ? feed.cluster()->failure()
+                                                                : std::string();
+        if (!failure.empty()) {
+            log_error("the map's pictures failed: %s; starting again", failure.c_str());
+            exit_code = 1;
+            break;
+        }
         producer.retry_sources(now);
         const bool stream_changed = live != last_live || st.frozen != last_frozen || st.picture != last_picture ||
                                     st.stream_lost != last_stream_lost;
@@ -1231,8 +1249,8 @@ int serve(Config cfg)
                 log_info("waze: %s", FrameTiming::describe(tm).c_str());
             }
             producer.track_keyframe_wait(now);
-            /* While the picture is lost on CarPlay's cluster stream — or when
-             * a CarPlay navigation app (such as Baidu Maps) stops pushing
+            /* While the picture is lost or damaged on CarPlay's cluster stream —
+             * or when a CarPlay navigation app (such as Baidu Maps) stops pushing
              * alternate-screen frames for >= 10 s while navigation stays active
              * — ask carplay to request a keyframe / ShowUI wakeup (keyframe_ask.h). */
             const bool stream_stalled = guiding_now && !id8 && alt_state == AltScreen::Connected &&
@@ -1240,7 +1258,7 @@ int serve(Config cfg)
             std::string ask_line;
             const KeyframeAsk::Ask ask = keyframe_ask.sample(
                 now, producer.stream_lost() || producer.keyframe_stall_ms(now) >= StreamHealth::kLostMs || stream_stalled,
-                !id8 && alt_state == AltScreen::Connected, producer.last_frame_ms(), &ask_line);
+                producer.stream_damaged(), !id8 && alt_state == AltScreen::Connected, producer.last_frame_ms(), &ask_line);
             if (!ask_line.empty())
                 log_info("%s", ask_line.c_str());
             if (!keyframe_ask.asks())
@@ -1294,7 +1312,7 @@ int serve(Config cfg)
         }
     }
     log_info("stopped");
-    return 0;
+    return exit_code;
 }
 
 void usage()

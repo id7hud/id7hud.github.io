@@ -374,7 +374,6 @@ bool PhoneGuidance::on_datagram(const uint8_t *p, size_t n, int pid, int64_t now
     if (kind == kHookCarPlayLaneRaw) {
         State &s = src_[CarPlay];
         s.pid = pid;
-        s.at = now;
         const std::string decoded = decode_carplay_lanes(l);
         if (decoded != carplay_lanes_) {
             carplay_lanes_ = decoded;
@@ -426,7 +425,6 @@ bool PhoneGuidance::on_datagram(const uint8_t *p, size_t n, int pid, int64_t now
             carplay_lanes_at_ = 0;
         }
         s.pid = pid;
-        s.at = now;
         if (kind == kHookCarPlayUpdate) {
             /* fields an update leaves out keep their last value */
             const uint16_t prev_front = update_.list.empty() ? 0xFFFFu : update_.list.front();
@@ -460,7 +458,6 @@ bool PhoneGuidance::on_datagram(const uint8_t *p, size_t n, int pid, int64_t now
     if (s.pid != pid)
         s = State();
     s.pid = pid;
-    s.at = now;
     if (c.method == 9) {   /* setGuidanceState: u32 the state (0 inactive), u32 the provider */
         if (c.payload.size() >= 4 && be32(c.payload.data()) == 0) {
             s.guiding = false;

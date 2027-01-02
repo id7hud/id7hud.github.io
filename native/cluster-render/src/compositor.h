@@ -144,12 +144,10 @@
  * load, the target is wanted, its scene is the file's (Gpu::load), and every
  * layer on it waits with reason "scene", as below an exclusive layer. The
  * content's edits (scene_edit.h) stage in the target's one flush a tick; a
- * scene loaded again gets them all again. When the content comes or goes,
- * the published scene is stale (Scenes::stale) and the slot manager
- * publishes the target again: at once while something wants it, else after
- * the linger, when it is released. A content's file replaced, its scene is
- * outdated (Scenes::outdated) and published again in place, the target
- * kept in its slot. The files' sizes are charged to the
+ * scene loaded again gets them all again. When the content comes or goes
+ * or its file changes, the slot manager releases the target, after its
+ * linger if unwanted, and publishes the new scene at the next request.
+ * The files' sizes are charged to the
  * budget when the scene is published and when the display takes it again:
  * the renderer fetches its resources then.
  *
@@ -421,9 +419,8 @@ public:
     /* A scene content, owned by a client (above); 0 with *err when the
      * target has one already. */
     uint32_t add_scene(uint64_t owner, int target, const SceneSource &src, bool contend, std::string *err);
-    /* Its file replaced, its edits gone: published again in place
-     * (Scenes::outdated), the target not released. False when id is not
-     * owner's scene content. */
+    /* Replacing the file clears its edits and makes the publication
+     * stale. False when id is not owner's scene content. */
     bool replace_scene(uint64_t owner, uint32_t id, const SceneSource &src, bool contend);
     /* The target's scene content (not failed to load); 0: none. */
     uint32_t scene_on(int target) const { return content(target); }
@@ -527,6 +524,9 @@ public:
 
     void arrange(int64_t now_ms);
     void render(int64_t now_ms);
+    /* How long the loop may sleep for what is due after its last turn
+     * (render()); what came due while that turn went on wakes it at once.
+     * -1: nothing is. */
     int64_t wake_in_ms(int64_t now_ms) const;
 
     LayerState state(uint32_t id, std::string *reason) const;
@@ -604,6 +604,11 @@ public:
      * instances above 1 (cluster-render.conf instancing, id8_instancing). */
     void set_instancing(bool on) { instancing_ = on; }
     bool instancing() const { return instancing_; }
+    /* Packed video goes as tiles (tile_upload.h), whose shader is GLSL ES
+     * 3.00, unless the renderer refuses it; off: as 4x4 blocks. */
+    void set_video_tiles(bool on) { video_tiles_ = on; }
+    /* It does, as far as is known before the first packed video. */
+    bool tiled() const { return video_tiles_ && (!tiles_tried_ || edge_fx_[3]); }
     /* Scene files' animation sequences can be played (Gpu::sequences). */
     bool sequences() { return gpu_->sequences(); }
     static const int64_t kFadeStepMs = 50;
@@ -619,7 +624,7 @@ public:
     void set_clock(int64_t (*clock_us)()) { clock_us_ = clock_us; }
     /* Layers by id, for status reports. */
     std::vector<const Layer *> layers() const;
-    /* The sum of the target's layers' write_stats(). */
+    /* All writes to the target, including layers and composites since dropped. */
     WriteStats write_stats(int target) const;
     std::vector<const Asset *> assets() const;
     uint64_t owner_of(uint32_t id) const;
@@ -629,10 +634,7 @@ public:
     /* Charges the budget the scene's buffer bytes, layers' and assets', or
      * a file scene's files. */
     void resent(const TargetSpec &t, int64_t now_ms) override;
-    /* A scene content came or went since the target's scene was published. */
     bool stale(const TargetSpec &t) const override;
-    /* The published file scene's content has another file since. */
-    bool outdated(const TargetSpec &t) const override;
 
 private:
     /* A layer as the scene shows it, for what it covers: drawn, its place
@@ -671,7 +673,7 @@ private:
             int z = 0;
             uint32_t others_fps = 0;
             bool visible = false, exclusive = false, prewarm = false, preload = false;
-            bool contend = false, guide_hold = true, yield = true, remember = false;
+            bool contend = false, guide_hold = true, yield = true, remember = false, hide_badge = false;
             bool ready = false, shown = false, refused = false;
             bool have = true, clean = true, aref = false;
         } arr_snap;
@@ -711,6 +713,7 @@ private:
         std::map<int, Host> hosts;   /* by hosted target */
     };
     struct Target {
+        WriteStats retired;   /* writes made before a layer or composite was removed */
         bool flushing = false;   /* slots_->flushing() at the last render() */
         int64_t key_tokens = 0;  /* its key bucket's bytes (refill_keys()) */
         std::unique_ptr<Graph> graph;
@@ -735,7 +738,7 @@ private:
         int64_t fade_ms = 0, applied_ms = 0;
         bool fading_out = false;
         std::vector<uint32_t> last_drawn;
-        bool last_contend = false, last_guide_hold = true, last_yield = true;
+        bool last_contend = false, last_guide_hold = true, last_yield = true, last_hide_badge = false;
         /* Its videos' composite, its pixel bytes, and why the renderer
          * refused its objects. */
         std::unique_ptr<CompositeVideo> composite;
@@ -968,6 +971,7 @@ private:
     int64_t file_tick_ms_ = 0;
     int fade_ms_ = 0;
     bool instancing_ = true;
+    bool video_tiles_ = false;
     /* Bytes written this second, flushed or not: the link counts as
      * carrying load (for the governor's evidence and healthy time) from
      * kLoadBytes a second. */
@@ -985,7 +989,7 @@ private:
     bool sdf_tried_ = false;
     bool sdf_effect();
     std::map<uint32_t, FontEntry> fonts_;
-    int edge_fx_[3] = {};   /* atlas, direct blocks, indexed blocks */
+    int edge_fx_[4] = {};   /* atlas, then by Packing: direct blocks, indexed blocks, tiles */
     bool edge_tried_ = false;
     bool edge_effects();
     /* The edge of the host whose rect holds e's video on target ti, or none. */
@@ -994,6 +998,11 @@ private:
     /* The target's cut-outs to its scene; false where it refused them. */
     bool apply_cuts(Target &t);
     int atlas_view_fx_ = 0, block_view_fx_ = 0;   /* the composite's, made with the first one */
+    int tile_fx_ = 0, tile_view_fx_ = 0;          /* made with the first packed video; all of them, or none */
+    bool tiles_tried_ = false;
+    bool tile_effects();
+    /* The service's copy of a video's picture packed, at most. */
+    size_t packed_bytes(const VideoParams &vp) const;
     std::string plan_error_;   /* why the last reconcile changed nothing; logged once */
     std::map<uint32_t, Entry> layers_;
     std::vector<int> render_order_, render_later_;   /* kept to save allocating them each tick */
@@ -1090,6 +1099,7 @@ private:
      * turn. */
     void withdraw(Entry &e, CanvasEntry *in);
     int64_t now_ms_ = 0;
+    int64_t turn_ms_ = -1;   /* the last render() */
     std::vector<FpsRequest> fps_requests_;
     bool capped_ = false;   /* a video's clock may be held: cap_videos() has work */
     std::vector<Layer *> staged_scratch_;

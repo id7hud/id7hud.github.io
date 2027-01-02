@@ -285,25 +285,6 @@ bool pose_fields(const cr::Json &j, Pose *p, std::string *err)
     return true;
 }
 
-/* Up to max finite numbers separated by spaces, the whole text. */
-bool numbers(const std::string &text, size_t max, std::vector<float> *out)
-{
-    out->clear();
-    const char *p = text.c_str();
-    for (;;) {
-        while (*p == ' ' || *p == '\t' || *p == ',')
-            p++;
-        if (!*p)
-            return !out->empty();
-        char *end = nullptr;
-        const float f = std::strtof(p, &end);
-        if (end == p || !std::isfinite(f) || out->size() >= max)
-            return false;
-        out->push_back(f);
-        p = end;
-    }
-}
-
 /* A text field's string (UTF-8) into *cps; false with *err when it is
  * too long or not UTF-8. */
 bool text_string(const std::string &t, std::vector<uint32_t> *cps, std::string *err)
@@ -332,7 +313,7 @@ bool text_fields(const cr::Json &j, TextStyle *st, std::vector<uint32_t> *cps, b
     s.align = (TextAlign)align;
     if (j.count("color")) {
         std::vector<float> c;
-        if (!numbers(str(j, "color"), 4, &c) || c.size() != 4 ||
+        if (!numbers(str(j, "color"), 4, 4, &c, NumberList::Field) ||
             std::any_of(c.begin(), c.end(), [](float v) { return v < 0 || v > 1; })) {
             *err = "color is 4 numbers from 0 to 1";
             return false;
@@ -478,7 +459,8 @@ bool layer_params(const cr::Json &j, LayerParams *p, std::string *err)
     n.pivot_y = n.pivot_y || j.count("py");
     struct Flag { const char *key; bool *field; } flags[] = {
         {"visible", &n.visible}, {"exclusive", &n.exclusive}, {"prewarm", &n.prewarm}, {"preload", &n.preload},
-        {"contend", &n.contend}, {"guide_hold", &n.guide_hold}, {"yield", &n.yield}, {"remember", &n.remember}};
+        {"contend", &n.contend}, {"guide_hold", &n.guide_hold}, {"yield", &n.yield}, {"remember", &n.remember},
+        {"hide_badge", &n.hide_badge}};
     for (const Flag &f : flags) {
         v = *f.field ? 1 : 0;
         if (!num(j, f.key, 0, 1, &v, err)) return false;
@@ -626,6 +608,8 @@ void Server::drop_client(size_t i)
         log_info("client %llu (%s) gone, %zu layers and %zu assets removed", (unsigned long long)c.id,
                  c.app.empty() ? "?" : c.app.c_str(), c.refs.size(), c.assets.size());
     comp_->remove_owner(c.id);
+    while (!c.pictures.empty())
+        drop_pictures(c, c.pictures.begin()->first);
     for (int fd : c.fds)
         close(fd);
     close(c.fd);
@@ -660,15 +644,15 @@ std::vector<int> Server::targets_drawn(const Client &c) const
 
 void Server::note(Client &c, int target, int64_t now_ms)
 {
-    c.events[target] = now_ms;
+    if (guard_.on())
+        c.events[target] = now_ms;
 }
 
 void Server::admitted(uint64_t owner, int target, int64_t now_ms)
 {
-    if (guard_.on())
-        for (Client &c : clients_)
-            if (c.id == owner)
-                note(c, target, now_ms);
+    for (Client &c : clients_)
+        if (c.id == owner)
+            note(c, target, now_ms);
 }
 
 bool Server::park_if_held(Client &c)
@@ -927,6 +911,7 @@ bool Server::turn_ready(int64_t *last_mapping) const
 
 void Server::tick(int64_t now_ms)
 {
+    follow_pictures();
     if (!guard_.on())
         return;
     slept(now_ms);
@@ -973,7 +958,7 @@ void Server::tick(int64_t now_ms)
 
 int64_t Server::wake_in_ms(int64_t) const
 {
-    return staggering_ ? 250 : -1;
+    return pictures_wait_ ? 50 : staggering_ ? 250 : -1;
 }
 
 void Server::read_client(Client &c, int64_t now_ms)
@@ -983,7 +968,7 @@ void Server::read_client(Client &c, int64_t now_ms)
     size_t budget = 4 << 20;
     for (;;) {
         ssize_t r = c.in.fill(c.fd, &c.fds);
-        while (c.fds.size() > (c.parked ? 0 : cr::kShmMaxSlots)) {   /* more than an op takes at once: not kept */
+        while (c.fds.size() > (c.parked ? 0 : cr::kMaxDescriptors)) {   /* more than an op takes at once: not kept */
             close(c.fds.front());
             c.fds.pop_front();
         }
@@ -1013,6 +998,8 @@ void Server::read_client(Client &c, int64_t now_ms)
                 on_mesh(c, body, body_len, now_ms);
             else if (type == cr::kSlot)
                 on_slot(c, body, body_len, now_ms);
+            else if (type == cr::kPicture)
+                on_picture(c, body, body_len, now_ms);
             if (c.closing)
                 break;
         }
@@ -1122,24 +1109,42 @@ bool Server::apply(Layer *l, const cr::Json &j, std::string *err)
     return true;
 }
 
+uint32_t Server::required_ref(Client &c, const char *op, const cr::Json &j, bool fresh)
+{
+    double value = 0;
+    std::string err;
+    if (!num(j, "ref", 1, 4294967295.0, &value, &err) || value == 0) {
+        error(c, op, 0, err.empty() ? "ref missing" : err);
+        return 0;
+    }
+    const uint32_t ref = (uint32_t)value;
+    if (fresh && (c.refs.count(ref) || c.assets.count(ref))) {
+        error(c, op, ref, "ref in use");
+        return 0;
+    }
+    return ref;
+}
+
+int Server::draw_target(Client &c, const char *op, uint32_t ref, const cr::Json &j)
+{
+    const std::string name = str(j, "target");
+    const int target = slots_->index(name);
+    if (target < 0 || !slots_->targets()[target].follows.empty()) {
+        error(c, op, ref, "unknown target " + name);
+        return -1;
+    }
+    return target;
+}
+
 void Server::op_layer(Client &c, const cr::Json &j, int64_t now_ms)
 {
-    double ref_d = 0;
+    const uint32_t ref = required_ref(c, "layer", j, true);
+    if (!ref)
+        return;
     std::string err;
-    if (!num(j, "ref", 1, 4294967295.0, &ref_d, &err) || ref_d == 0) {
-        error(c, "layer", 0, err.empty() ? "ref missing" : err);
+    const int target = draw_target(c, "layer", ref, j);
+    if (target < 0)
         return;
-    }
-    const uint32_t ref = (uint32_t)ref_d;
-    if (c.refs.count(ref) || c.assets.count(ref)) {
-        error(c, "layer", ref, "ref in use");
-        return;
-    }
-    const int target = slots_->index(str(j, "target"));
-    if (target < 0 || !slots_->targets()[target].follows.empty()) {
-        error(c, "layer", ref, "unknown target " + str(j, "target"));
-        return;
-    }
     const TargetSpec &spec = slots_->targets()[target];
     LayerParams lp;
     lp.rect.w = spec.width;
@@ -1278,6 +1283,7 @@ void Server::op_layer(Client &c, const cr::Json &j, int64_t now_ms)
         return;
     }
     c.refs[ref] = id;
+    note(c, target, now_ms);
     log_info("client %llu (%s): %s layer %u on %s (%s, z %d)", (unsigned long long)c.id, c.app.c_str(), kind.c_str(),
              id, spec.name.c_str(), klass_name(lp.klass), lp.z);
 }
@@ -1300,11 +1306,6 @@ void Server::on_json(Client &c, const std::string &body, int64_t now_ms)
         c.greeted = true;
         if (park_if_held(c))
             return;
-    }
-    if (guard_.on() && (op == "layer" || op == "asset" || op == "canvas" || op == "scene")) {
-        const int t = slots_->index(str(j, "target"));
-        if (t >= 0)
-            note(c, t, now_ms);
     }
     if (op == "hello") {
         std::string targets;
@@ -1342,6 +1343,7 @@ void Server::on_json(Client &c, const std::string &body, int64_t now_ms)
 #ifdef __linux__
                                  {"shm_frames", "1"},
                                  {"bin_slot", "1"},
+                                 {"pictures", comp_->tiled() ? "1" : "0"},
 #endif
                              }));
         c.target_sent.clear();
@@ -1361,11 +1363,11 @@ void Server::on_json(Client &c, const std::string &body, int64_t now_ms)
         return;
     }
     if (op == "asset") {
-        op_asset(c, j);
+        op_asset(c, j, now_ms);
         return;
     }
     if (op == "canvas") {
-        op_canvas(c, j);
+        op_canvas(c, j, now_ms);
         return;
     }
     if (op == "value") {
@@ -1377,7 +1379,7 @@ void Server::on_json(Client &c, const std::string &body, int64_t now_ms)
         return;
     }
     if (op == "scene") {
-        op_scene(c, j);
+        op_scene(c, j, now_ms);
         return;
     }
     if (op == "cutout") {
@@ -1415,6 +1417,10 @@ void Server::on_json(Client &c, const std::string &body, int64_t now_ms)
     }
     if (op == "slot") {
         op_slot(c, ref, l, j, now_ms);
+        return;
+    }
+    if (op == "pictures") {
+        op_pictures(c, ref, l, j);
         return;
     }
     auto va = c.assets.find(ref);
@@ -1471,6 +1477,7 @@ void Server::on_json(Client &c, const std::string &body, int64_t now_ms)
         c.layer_sent.erase(ref);
         c.frame_error.erase(ref);
         c.shm.erase(ref);
+        drop_pictures(c, ref);
         return;
     }
     op_on_layer(c, op, ref, l, j);
@@ -1541,7 +1548,9 @@ void Server::handle_slot(Client &c, uint32_t ref, Layer *l, unsigned k, int64_t 
 {
     auto m = c.shm.find(ref);
     std::string why;
-    if (m == c.shm.end() || !l || l->layer_kind() != LayerKind::Video)
+    if (k >= cr::kShmMaxSlots)
+        why = "no such slot";
+    else if (m == c.shm.end() || !l || l->layer_kind() != LayerKind::Video)
         why = "no shared frames for this layer";
     else if (k >= m->second.slots)
         why = "no such slot";
@@ -1556,8 +1565,12 @@ void Server::handle_slot(Client &c, uint32_t ref, Layer *l, unsigned k, int64_t 
         auto *video = static_cast<VideoLayer *>(l);
         if (buf.slots > 1 && video->video().map_updates && !video->source() &&
             __atomic_load_n(busy, __ATOMIC_ACQUIRE)) {
-            // The mapping can be replaced while its last frame is waiting.
-            video->offer(px, now_ms, std::shared_ptr<uint32_t>(buf.map, busy));
+            /* The mapping can be replaced while the layer holds a slot of it.
+             * The layer keeps at most two: the client needs one more. */
+            const std::shared_ptr<uint8_t> map = buf.map;
+            video->offer(std::shared_ptr<const uint8_t>(
+                             px, [map, busy](const uint8_t *) { __atomic_store_n(busy, 0u, __ATOMIC_RELEASE); }),
+                         now_ms, buf.slots > 2);
         } else {
             video->offer(px, now_ms);
             __atomic_store_n(busy, 0u, __ATOMIC_RELEASE);
@@ -1573,8 +1586,10 @@ void Server::handle_slot(Client &c, uint32_t ref, Layer *l, unsigned k, int64_t 
 
 void Server::op_slot(Client &c, uint32_t ref, Layer *l, const cr::Json &j, int64_t now_ms)
 {
-    const unsigned k = (unsigned)std::strtoul(str(j, "slot").c_str(), nullptr, 10);
-    handle_slot(c, ref, l, k, now_ms);
+    const std::string text = str(j, "slot");
+    const unsigned long k = std::strtoul(text.c_str(), nullptr, 10);
+    const bool valid = !text.empty() && k < cr::kShmMaxSlots && text.find_first_not_of("0123456789") == std::string::npos;
+    handle_slot(c, ref, l, valid ? (unsigned)k : cr::kShmMaxSlots, now_ms);
 }
 
 void Server::on_slot(Client &c, const char *body, size_t n, int64_t now_ms)
@@ -1591,30 +1606,177 @@ void Server::on_slot(Client &c, const char *body, size_t n, int64_t now_ms)
     handle_slot(c, ref, l, k, now_ms);
 }
 
+void Server::op_pictures(Client &c, uint32_t ref, Layer *l, const cr::Json &j)
+{
+    const unsigned n = (unsigned)std::strtoul(str(j, "count").c_str(), nullptr, 10);
+    std::vector<int> fds(c.fds.begin(), c.fds.end());
+    c.fds.clear();
+    const bool video = l && l->layer_kind() == LayerKind::Video;
+    Client::Pictures p;
+    std::string why;
+    struct stat st;
+    if (!video)
+        why = l ? "only a video layer takes pictures" : "no such layer";
+    else if (!static_cast<VideoLayer *>(l)->takes_pictures())
+        why = "the layer's frames are not drawn as tiles";
+    else if (n < 1 || n > cr::kMaxPictures)
+        why = "count must be from 1 to " + std::to_string(cr::kMaxPictures);
+    else if (fds.size() != n + 1)
+        why = "not a descriptor for each picture and one before them";
+    else if (fstat(fds[0], &st) != 0 || !S_ISREG(st.st_mode) || (size_t)st.st_size != cr::kShmHeader)
+        why = "the first descriptor is not " + std::to_string(cr::kShmHeader) + " bytes";
+#ifdef __linux__
+    else if (!seals_shrink(fds[0]))
+        why = "the first descriptor is not sealed against shrinking";
+#endif
+    if (why.empty()) {
+        const VideoParams &v = static_cast<VideoLayer *>(l)->video();
+        auto number = [&](const char *k) { return (uint32_t)std::strtoul(str(j, k).c_str(), nullptr, 10); };
+        p.at.w = v.w;
+        p.at.h = v.h;
+        p.at.pitch = number("pitch");
+        p.at.y_at = number("y_at");
+        p.at.uv_at = number("uv_at");
+        void *m = mmap(nullptr, cr::kShmHeader, PROT_READ | PROT_WRITE, MAP_SHARED, fds[0], 0);
+        if (p.at.pitch < v.w || p.at.pitch > 8192 || p.at.y_at > (64u << 20) || p.at.uv_at > (64u << 20))
+            why = "no such layout of a picture";
+        else if (m == MAP_FAILED)
+            why = std::string("mmap: ") + std::strerror(errno);
+        if (m != MAP_FAILED)
+            p.busy.reset(static_cast<uint32_t *>(m), [](uint32_t *b) { munmap(b, cr::kShmHeader); });
+    }
+    drop_pictures(c, ref);
+    if (!fds.empty()) {
+        close(fds[0]);
+        fds.erase(fds.begin());
+    }
+    if (!why.empty()) {
+        for (int fd : fds)
+            close(fd);
+        answer_pictures(c, ref, why);
+        return;
+    }
+    p.fds = fds;
+    c.pictures[ref] = p;
+    if (!gpu_)
+        gpu_.reset(new TileGpu);
+    follow_pictures();
+}
+
+void Server::answer_pictures(Client &c, uint32_t ref, const std::string &why)
+{
+    send(c, cr::json_object({{"ev", cr::json_quote("pictures")}, {"ref", std::to_string(ref)},
+                             {"ok", why.empty() ? "1" : "0"}, {"reason", cr::json_quote(why)}}));
+    if (!why.empty())
+        log_info("client %llu (%s): layer %u's pictures not taken: %s", (unsigned long long)c.id, c.app.c_str(), ref,
+                 why.c_str());
+}
+
+void Server::drop_pictures(Client &c, uint32_t ref)
+{
+    auto p = c.pictures.find(ref);
+    if (p == c.pictures.end())
+        return;
+    for (int fd : p->second.fds)
+        close(fd);
+    c.pictures.erase(p);
+}
+
+/* Pictures waiting for the GPU code to be loaded. */
+void Server::follow_pictures()
+{
+    pictures_wait_ = false;
+    if (!gpu_)
+        return;
+    for (Client &c : clients_)
+        for (auto it = c.pictures.begin(); it != c.pictures.end();) {
+            const uint32_t ref = it->first;
+            Client::Pictures &p = (it++)->second;   /* drop_pictures() below */
+            std::string why;
+            const TileGpu::State s = gpu_->state(p.at.w, p.at.h, &why);
+            if (s == TileGpu::State::Failed)
+                return;   /* the service ends (Service::failed) */
+            if (s == TileGpu::State::Starting) {
+                pictures_wait_ = true;
+                continue;
+            }
+            if (p.fds.empty())
+                continue;
+            for (int fd : p.fds) {
+                if (why.empty())
+                    p.pics.push_back(gpu_->import(fd, p.at, &why));
+                close(fd);
+            }
+            p.fds.clear();
+            p.held.resize(p.pics.size());
+            answer_pictures(c, ref, why);
+            if (!why.empty()) {   /* the GPU takes none of its buffers: no ordinary no */
+                error(c, "pictures", ref, why);
+                drop_pictures(c, ref);
+            }
+        }
+}
+
+void Server::on_picture(Client &c, const char *body, size_t n, int64_t now_ms)
+{
+    if (c.parked)
+        return;
+    uint32_t ref = 0, k = 0;
+    if (!cr::parse_slot(body, n, &ref, &k)) {
+        error(c, "picture", 0, "malformed picture");
+        return;
+    }
+    auto it = c.refs.find(ref);
+    Layer *l = it == c.refs.end() ? nullptr : comp_->layer(c.id, it->second);
+    auto p = c.pictures.find(ref);
+    std::string why;
+    if (p == c.pictures.end() || !l || l->layer_kind() != LayerKind::Video)
+        why = "no pictures for this layer";
+    else if (k >= p->second.pics.size())
+        why = "no such picture";
+    if (why.empty()) {
+        if (guard_.on() && !l->ready(now_ms))
+            note(c, l->target(), now_ms);   /* its first content */
+        /* Each P is taken off its word again: when no layer holds the picture
+         * any more, which may be after another set has taken this one's place,
+         * or at once for one that is held already. */
+        const std::shared_ptr<uint32_t> busy = p->second.busy;
+        auto let_go = [busy, k] { __atomic_fetch_sub(busy.get() + k, 1u, __ATOMIC_RELEASE); };
+        std::shared_ptr<const GpuPicture> held = p->second.held[k].lock();
+        if (held) {
+            let_go();
+        } else {
+            const std::shared_ptr<GpuPicture> pic = p->second.pics[k];
+            gpu_->changed(pic.get());
+            held.reset(pic.get(), [let_go, pic](const GpuPicture *) { let_go(); });
+            p->second.held[k] = held;
+        }
+        static_cast<VideoLayer *>(l)->offer(held, gpu_, now_ms);
+        p->second.frames++;
+        status_gen_++;
+    }
+    std::string &last = c.frame_error[l ? ref : 0];
+    if (!why.empty() && why != last)
+        error(c, "picture", ref, why);
+    last = why;
+}
+
 bool Server::stencil_ok(const LayerParams &p) const
 {
     const Canvas *cv = p.canvas ? comp_->canvas(p.canvas) : nullptr;
     return cv && cv->spec().depth;
 }
 
-void Server::op_canvas(Client &c, const cr::Json &j)
+void Server::op_canvas(Client &c, const cr::Json &j, int64_t now_ms)
 {
-    double ref_d = 0, w = 0, h = 0, depth = 0, once = 0;
+    const uint32_t ref = required_ref(c, "canvas", j, true);
+    if (!ref)
+        return;
+    double w = 0, h = 0, depth = 0, once = 0;
     std::string err;
-    if (!num(j, "ref", 1, 4294967295.0, &ref_d, &err) || ref_d == 0) {
-        error(c, "canvas", 0, err.empty() ? "ref missing" : err);
+    const int target = draw_target(c, "canvas", ref, j);
+    if (target < 0)
         return;
-    }
-    const uint32_t ref = (uint32_t)ref_d;
-    if (c.refs.count(ref) || c.assets.count(ref)) {
-        error(c, "canvas", ref, "ref in use");
-        return;
-    }
-    const int target = slots_->index(str(j, "target"));
-    if (target < 0 || !slots_->targets()[target].follows.empty()) {
-        error(c, "canvas", ref, "unknown target " + str(j, "target"));
-        return;
-    }
     CanvasSpec cs;
     if (!num(j, "w", 1, Canvas::kMaxSide, &w, &err) || !num(j, "h", 1, Canvas::kMaxSide, &h, &err) ||
         !num(j, "depth", 0, 1, &depth, &err) || !num(j, "once", 0, 1, &once, &err) ||
@@ -1628,7 +1790,7 @@ void Server::op_canvas(Client &c, const cr::Json &j)
     }
     if (j.count("clear")) {
         std::vector<float> v;
-        if (!numbers(str(j, "clear"), 4, &v) || v.size() != 4) {
+        if (!numbers(str(j, "clear"), 4, 4, &v, NumberList::Field)) {
             error(c, "canvas", ref, "clear is four numbers from 0 to 1");
             return;
         }
@@ -1645,19 +1807,17 @@ void Server::op_canvas(Client &c, const cr::Json &j)
         return;
     }
     c.assets[ref] = id;
+    note(c, target, now_ms);
     log_info("client %llu (%s): canvas %u on %s (%ux%u%s%s)", (unsigned long long)c.id, c.app.c_str(), id,
              slots_->targets()[target].name.c_str(), cs.w, cs.h, cs.depth ? ", depth" : "", cs.once ? ", once" : "");
 }
 
 void Server::op_value(Client &c, const cr::Json &j)
 {
-    double ref_d = 0;
-    std::string err;
-    if (!num(j, "ref", 1, 4294967295.0, &ref_d, &err) || ref_d == 0) {
-        error(c, "value", 0, err.empty() ? "ref missing" : err);
+    const uint32_t ref = required_ref(c, "value", j, false);
+    if (!ref)
         return;
-    }
-    const uint32_t ref = (uint32_t)ref_d;
+    std::string err;
     auto a = c.assets.find(ref);
     const Compositor::ValueEntry *ve = a == c.assets.end() ? nullptr : comp_->value(c.id, a->second);
     if (c.refs.count(ref) || (a != c.assets.end() && !ve)) {
@@ -1676,7 +1836,7 @@ void Server::op_value(Client &c, const cr::Json &j)
         return;
     }
     std::vector<float> v(width, 0.0f);
-    if ((j.count("v") || ve) && (!numbers(str(j, "v"), width, &v) || v.size() != width)) {
+    if ((j.count("v") || ve) && !numbers(str(j, "v"), width, width, &v, NumberList::Field)) {
         error(c, "value", ref, "v is " + std::to_string(width) + " finite number" + (width > 1 ? "s" : ""));
         return;
     }
@@ -1685,11 +1845,9 @@ void Server::op_value(Client &c, const cr::Json &j)
             error(c, "value", ref, err);
         return;
     }
-    const int target = slots_->index(str(j, "target"));
-    if (target < 0 || !slots_->targets()[target].follows.empty()) {
-        error(c, "value", ref, "unknown target " + str(j, "target"));
+    const int target = draw_target(c, "value", ref, j);
+    if (target < 0)
         return;
-    }
     const uint32_t id = comp_->add_value(c.id, target, width, v.data(), &err);
     if (!id) {
         error(c, "value", ref, err);
@@ -1700,17 +1858,11 @@ void Server::op_value(Client &c, const cr::Json &j)
 
 void Server::op_font(Client &c, const cr::Json &j)
 {
-    double ref_d = 0, asset = 0, line = 0, sdf = 0;
+    const uint32_t ref = required_ref(c, "font", j, true);
+    if (!ref)
+        return;
+    double asset = 0, line = 0, sdf = 0;
     std::string err;
-    if (!num(j, "ref", 1, 4294967295.0, &ref_d, &err) || ref_d == 0) {
-        error(c, "font", 0, err.empty() ? "ref missing" : err);
-        return;
-    }
-    const uint32_t ref = (uint32_t)ref_d;
-    if (c.refs.count(ref) || c.assets.count(ref)) {
-        error(c, "font", ref, "ref in use");
-        return;
-    }
     if (!num(j, "asset", 0, 4294967295.0, &asset, &err) || !num(j, "line", 0, Font::kMaxLine, &line, &err) ||
         !num(j, "sdf", 0, Font::kMaxSdf, &sdf, &err)) {
         error(c, "font", ref, err);
@@ -1742,11 +1894,9 @@ void Server::op_font(Client &c, const cr::Json &j)
  * (PROTOCOL.md "Cut-outs"). */
 void Server::op_cutout(Client &c, const cr::Json &j)
 {
-    const int target = slots_->index(str(j, "target"));
-    if (target < 0 || !slots_->targets()[target].follows.empty()) {
-        error(c, "cutout", 0, "unknown target " + str(j, "target"));
+    const int target = draw_target(c, "cutout", 0, j);
+    if (target < 0)
         return;
-    }
     const TargetSpec &spec = slots_->targets()[target];
     double id = 0, x = 0, y = 0, w = 0, h = 0;
     std::string err;
@@ -1777,24 +1927,16 @@ void Server::op_cutout(Client &c, const cr::Json &j)
                 : "off");
 }
 
-void Server::op_asset(Client &c, const cr::Json &j)
+void Server::op_asset(Client &c, const cr::Json &j, int64_t now_ms)
 {
-    double ref_d = 0, w = 0, h = 0;
+    const uint32_t ref = required_ref(c, "asset", j, true);
+    if (!ref)
+        return;
+    double w = 0, h = 0;
     std::string err;
-    if (!num(j, "ref", 1, 4294967295.0, &ref_d, &err) || ref_d == 0) {
-        error(c, "asset", 0, err.empty() ? "ref missing" : err);
+    const int target = draw_target(c, "asset", ref, j);
+    if (target < 0)
         return;
-    }
-    const uint32_t ref = (uint32_t)ref_d;
-    if (c.refs.count(ref) || c.assets.count(ref)) {
-        error(c, "asset", ref, "ref in use");
-        return;
-    }
-    const int target = slots_->index(str(j, "target"));
-    if (target < 0 || !slots_->targets()[target].follows.empty()) {
-        error(c, "asset", ref, "unknown target " + str(j, "target"));
-        return;
-    }
     AssetParams ap;
     int format = 0;
     if (!num(j, "w", 1, 2048, &w, &err) || !num(j, "h", 1, 2048, &h, &err) ||
@@ -1823,31 +1965,28 @@ void Server::op_asset(Client &c, const cr::Json &j)
         return;
     }
     c.assets[ref] = id;
+    note(c, target, now_ms);
     log_info("client %llu (%s): asset %u on %s (%s %ux%u, %u levels)", (unsigned long long)c.id, c.app.c_str(), id,
              slots_->targets()[target].name.c_str(), tex_format_name(ap.format), ap.w, ap.h, ap.levels());
 }
 
-void Server::op_scene(Client &c, const cr::Json &j)
+void Server::op_scene(Client &c, const cr::Json &j, int64_t now_ms)
 {
-    double ref_d = 0, contend = 0;
-    std::string err;
-    if (!num(j, "ref", 1, 4294967295.0, &ref_d, &err) || ref_d == 0) {
-        error(c, "scene", 0, err.empty() ? "ref missing" : err);
+    const uint32_t ref = required_ref(c, "scene", j, false);
+    if (!ref)
         return;
-    }
-    const uint32_t ref = (uint32_t)ref_d;
-    /* Sent again with its ref: the file replaced in place, its edits gone. */
+    double contend = 0;
+    std::string err;
+    /* Sent again with its ref: its file replaced, its edits gone. */
     auto it = c.refs.find(ref);
     const uint32_t again = it != c.refs.end() && comp_->edits(c.id, it->second) ? it->second : 0;
     if ((it != c.refs.end() && !again) || c.assets.count(ref)) {
         error(c, "scene", ref, "ref in use");
         return;
     }
-    const int target = slots_->index(str(j, "target"));
-    if (target < 0 || !slots_->targets()[target].follows.empty()) {
-        error(c, "scene", ref, "unknown target " + str(j, "target"));
+    const int target = draw_target(c, "scene", ref, j);
+    if (target < 0)
         return;
-    }
     const TargetSpec &spec = slots_->targets()[target];
     if (!spec.scene_files) {
         error(c, "scene", ref, "target " + spec.name + " takes no scene files (" + spec.name + "_scene_files)");
@@ -1882,6 +2021,7 @@ void Server::op_scene(Client &c, const cr::Json &j)
     layers.over = (int32_t)over;
     comp_->set_layers(id, layers);
     c.refs[ref] = id;
+    note(c, target, now_ms);
     c.layer_sent.erase(ref);   /* its state again, even unchanged: send the values again then */
     log_info("client %llu (%s): scene %u %s%s", (unsigned long long)c.id, c.app.c_str(), id,
              comp_->scene_text(id).c_str(), again ? " (replaced)" : "");
@@ -2117,7 +2257,7 @@ void Server::op_on_layer(Client &c, const std::string &op, uint32_t ref, Layer *
         if (!apply(l, j, &err))
             error(c, op, ref, err);
     } else if (op == "uniform") {
-        op_uniform(c, ref, l, j);
+        op_uniform(c, ref, l, part, j);
     } else if (op == "link") {
         double value_d = 0;
         const bool given = j.count("value") && num(j, "value", 0, 4294967295.0, &value_d, &err) &&
@@ -2202,14 +2342,11 @@ void Server::op_on_layer(Client &c, const std::string &op, uint32_t ref, Layer *
     }
 }
 
-void Server::op_uniform(Client &c, uint32_t ref, Layer *l, const cr::Json &j)
+void Server::op_uniform(Client &c, uint32_t ref, Layer *l, uint32_t part, const cr::Json &j)
 {
     const std::string op = "uniform";
     const LayerKind kind = l->layer_kind();
-    double part_d = 0;
     std::string err;
-    num(j, "part", 0, 4294967295.0, &part_d, &err);
-    const uint32_t part = (uint32_t)part_d;
     if (kind != LayerKind::Effect && kind != LayerKind::Mesh) {
         error(c, op, ref, "uniforms are for effect layers and mesh parts");
         return;
@@ -2218,15 +2355,15 @@ void Server::op_uniform(Client &c, uint32_t ref, Layer *l, const cr::Json &j)
         error(c, op, ref, "effect layers have no parts");
         return;
     }
-    MeshLayer *m = kind == LayerKind::Mesh ? static_cast<MeshLayer *>(l) : nullptr;
-    if (m && !m->has_part(part)) {
+    Uniforms *uniforms = l->uniforms_of(part);
+    if (!uniforms) {
         error(c, op, ref, "no such part");
         return;
     }
     const std::string name = str(j, "name");
+    std::vector<float> v;
     if (j.count("type")) {
         int type = 0;
-        std::vector<float> v;
         if (!choice(j, "type", {"float", "vec2", "vec3", "vec4", "mat4"}, &type, &err)) {
             error(c, op, ref, err);
             return;
@@ -2235,39 +2372,22 @@ void Server::op_uniform(Client &c, uint32_t ref, Layer *l, const cr::Json &j)
                                             UniformType::Vec4, UniformType::Mat4};
         const UniformType t = types[type];
         const uint32_t width = uniform_width(t);
-        if (name.empty() || name.size() > 64 || !numbers(str(j, "v"), 1024, &v) || v.size() % width) {
+        if (name.empty() || name.size() > 64 || !numbers(str(j, "v"), 1, 1024, &v, NumberList::Field) || v.size() % width) {
             error(c, op, ref, "a uniform needs a name and 1 to 1024 finite numbers in v, whole elements of its type");
             return;
         }
         const uint32_t elements = (uint32_t)(v.size() / width);
-        const bool ok = m ? m->set_uniform(part, name, t, v.data(), elements)
-                          : static_cast<EffectLayer *>(l)->set_uniform(name, t, v.data(), elements);
-        if (!ok)
+        if (!uniforms->set(name, t, v.data(), elements))
             error(c, op, ref,
                   "at most " + std::to_string(Uniforms::kMaxNames) + " uniforms and " +
                       std::to_string(Uniforms::kMaxFloats) + " values a quad or part");
         return;
     }
-    float vals[4];
-    int n = 0;
-    const std::string text = str(j, "v");
-    const char *p = text.c_str();
-    char *end = nullptr;
-    bool finite = true;
-    while (n < 4) {
-        const float f = std::strtof(p, &end);
-        if (end == p)
-            break;
-        finite = finite && std::isfinite(f);
-        vals[n++] = f;
-        p = end;
-    }
-    if (n == 0 || !finite || name.empty() || name.size() > 64) {
+    if (name.empty() || name.size() > 64 || !numbers(str(j, "v"), 1, 4, &v, NumberList::Uniform)) {
         error(c, op, ref, "a uniform needs a name and 1 to 4 finite numbers in v");
         return;
     }
-    const bool ok = m ? m->set_uniform(part, name, vals, n) : static_cast<EffectLayer *>(l)->set_uniform(name, vals, n);
-    if (!ok)
+    if (!uniforms->set(name, v.data(), (int)v.size()))
         error(c, op, ref, "at most " + std::to_string(EffectLayer::kMaxUniforms) + " uniforms a layer");
 }
 void Server::on_frame(Client &c, const char *body, size_t n, int64_t now_ms)
@@ -2283,8 +2403,7 @@ void Server::on_frame(Client &c, const char *body, size_t n, int64_t now_ms)
     Layer *l = it == c.refs.end() ? nullptr : comp_->layer(c.id, it->second);
     auto ai = c.assets.find(h.ref);
     Asset *asset = ai == c.assets.end() ? nullptr : comp_->asset(c.id, ai->second);
-    if (guard_.on() && l && !l->ready(now_ms))
-        note(c, l->target(), now_ms);   /* its first content */
+    const bool first = guard_.on() && l && !l->ready(now_ms);
     std::string err;
     if (asset) {
         std::vector<crk::PixelRect> rects;
@@ -2307,6 +2426,8 @@ void Server::on_frame(Client &c, const char *body, size_t n, int64_t now_ms)
     } else {
         err = std::string(l->kind()) + " layers take no frames";
     }
+    if (first && err.empty())
+        note(c, l->target(), now_ms);
     status_gen_++;
     /* One error line per layer until it changes, so a producer sending bad
      * frames at 30 a second does not flood its own socket; frames for refs
@@ -2323,8 +2444,7 @@ void floats_le(const uint8_t *src, size_t n, std::vector<float> *out)
 {
     out->resize(n);
 #if defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__
-    if (n)
-        std::memcpy(out->data(), src, n * sizeof(float));
+    std::memcpy(out->data(), src, n * sizeof(float));
 #else
     for (size_t i = 0; i < n; i++) {
         const uint8_t *b = src + i * 4;
@@ -2363,8 +2483,7 @@ void Server::on_mesh(Client &c, const char *body, size_t n, int64_t now_ms)
         floats_le(h.color, (size_t)h.vertices * 4, &d.color);
     d.index.resize(h.indices);
 #if defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__
-    if (h.indices)
-        std::memcpy(d.index.data(), h.index, (size_t)h.indices * sizeof(uint16_t));
+    std::memcpy(d.index.data(), h.index, (size_t)h.indices * sizeof(uint16_t));
 #else
     for (uint32_t i = 0; i < h.indices; i++)
         d.index[i] = (uint16_t)(h.index[i * 2] | h.index[i * 2 + 1] << 8);
@@ -2626,21 +2745,18 @@ std::string Server::format_status(int64_t now_ms, bool live) const
     s += live ? slots_->renderer_text(now_ms) : slots_->renderer_state(now_ms);
     s += live ? slots_->port().status_text(now_ms) : slots_->port().status_state();
     s += slots_->table_text();
-    const std::vector<const Asset *> assets = comp_->assets();
-    const std::vector<const Layer *> layers = comp_->layers();
     for (const Client &c : clients_)
         for (const auto &kv : c.assets)
-            for (const Asset *a : assets)
-                if (a->id() == kv.second) {
-                    const std::string levels = a->params().cube              ? " (cube map)"
-                                               : a->params().levels() > 1 ? " (" + std::to_string(a->params().levels()) +
-                                                                                " mip levels)"
-                                                                          : "";
-                    std::snprintf(line, sizeof line, "asset %u %s %ux%u%s of %s on %s: %s\n", a->id(),
-                                  tex_format_name(a->params().format), a->params().w, a->params().h, levels.c_str(),
-                                  c.app.c_str(), slots_->targets()[a->target()].name.c_str(), a->stats().c_str());
-                    s += line;
-                }
+            if (const Asset *a = comp_->asset(c.id, kv.second)) {
+                const std::string levels = a->params().cube              ? " (cube map)"
+                                           : a->params().levels() > 1 ? " (" + std::to_string(a->params().levels()) +
+                                                                            " mip levels)"
+                                                                      : "";
+                std::snprintf(line, sizeof line, "asset %u %s %ux%u%s of %s on %s: %s\n", a->id(),
+                              tex_format_name(a->params().format), a->params().w, a->params().h, levels.c_str(),
+                              c.app.c_str(), slots_->targets()[a->target()].name.c_str(), a->stats().c_str());
+                s += line;
+            }
     for (const Client &c : clients_)
         for (const auto &kv : c.assets)
             if (const Canvas *cv = comp_->canvas(kv.second)) {
@@ -2662,15 +2778,13 @@ std::string Server::format_status(int64_t now_ms, bool live) const
                      layer_state_name(st) + (reason.empty() ? "" : " - " + reason) + "\n";
                 continue;
             }
-            const Layer *l = nullptr;
-            for (const Layer *x : layers)
-                if (x->id() == kv.second)
-                    l = x;
+            const Layer *l = comp_->layer(c.id, kv.second);
             if (!l)
                 continue;
-            std::snprintf(line, sizeof line, "layer %u %s of %s on %s, %s z %d%s%s: %s%s%s\n", l->id(), l->kind(),
+            std::snprintf(line, sizeof line, "layer %u %s of %s on %s, %s z %d%s%s%s: %s%s%s\n", l->id(), l->kind(),
                           c.app.c_str(), slots_->targets()[l->target()].name.c_str(), klass_name(l->params.klass),
                           l->params.z, l->params.guide_hold ? "" : ", guide_hold 0", l->params.yield ? "" : ", yield 0",
+                          l->params.hide_badge ? ", hide_badge 1" : "",
                           layer_state_name(st),
                           reason.empty() ? "" : " - ", reason.c_str());
             s += line;
@@ -2681,6 +2795,14 @@ std::string Server::format_status(int64_t now_ms, bool live) const
             if (m != c.shm.end())
                 s += "  " + std::to_string((unsigned long long)m->second.frames) + " frames through its shared buffer of " +
                      std::to_string(m->second.slots) + " slots\n";
+            auto p = c.pictures.find(kv.first);
+            if (p != c.pictures.end()) {
+                const TileGpu::Stats &g = gpu_->stats();
+                std::snprintf(line, sizeof line, "  %llu frames as pictures on the GPU: %llu compared, %llu coded (%llu with their comparison), %llu read back\n",
+                              (unsigned long long)p->second.frames, (unsigned long long)g.compared,
+                              (unsigned long long)g.coded, (unsigned long long)g.ahead, (unsigned long long)g.read);
+                s += line;
+            }
         }
     return s;
 }

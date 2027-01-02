@@ -52,6 +52,21 @@ void renderer_events(RamsesConsole *console, SlotManager *slots)
 
 int start(const cld::Config &cfg, char **)
 {
+    /* Mesa keeps the compiled GPU code (gpu_tiles.h) there, some hundred KB;
+     * it checks it against the driver's own build. Set before any thread. */
+    setenv("MESA_GLSL_CACHE_DIR", "/var/opt/cluster-render/state/shaders", 0);
+    setenv("MESA_GLSL_CACHE_MAX_SIZE", "4M", 0);
+    /* The log writer started by service_config must inherit the signal mask. */
+    sigset_t sigs;
+    sigemptyset(&sigs);
+    sigaddset(&sigs, SIGINT);
+    sigaddset(&sigs, SIGTERM);
+    const int mask_error = pthread_sigmask(SIG_BLOCK, &sigs, nullptr);
+    if (mask_error) {
+        log_error("pthread_sigmask: %s", strerror(mask_error));
+        return 1;
+    }
+
     ServiceConfig sc;
     std::string err;
     if (!service_config(cfg, 7, &sc, &err)) {
@@ -59,11 +74,6 @@ int start(const cld::Config &cfg, char **)
         return 1;
     }
 
-    sigset_t sigs;
-    sigemptyset(&sigs);
-    sigaddset(&sigs, SIGINT);
-    sigaddset(&sigs, SIGTERM);
-    pthread_sigmask(SIG_BLOCK, &sigs, nullptr);
     const int sig_fd = signalfd(-1, &sigs, SFD_CLOEXEC);
     if (sig_fd < 0) {
         log_error("signalfd: %s", strerror(errno));
@@ -156,13 +166,16 @@ int start(const cld::Config &cfg, char **)
         if (fds[2].revents & POLLIN)
             renderer_events(&console, &service.slots());
         service.after_poll(fds, first, now);
+        if (service.failed())
+            break;
     }
+    const bool failed = service.failed();
     service.shutdown(cld::now_ms());
     usleep(300 * 1000);   /* the unmap and unfetch on their way */
     link.stop();
     framework.disconnect();
     log_info("stopped");
-    return 0;
+    return failed ? 1 : 0;
 }
 
 }  // namespace crs
