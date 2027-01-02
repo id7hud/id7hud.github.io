@@ -589,8 +589,10 @@ void MapFeeds::send_hud_card()
             const bool have_native = !maneuver_.lanes.empty();
             const bool have_vis_spec = !vision_lane_spec_.empty();
             const bool have_vis_raw = !vision_lane_raw_.empty() && vision_lane_rw_ > 0 && vision_lane_rh_ > 0;
-            const bool use_raw = !have_native && have_vis_raw &&
-                                 (base_.hud_lanes_style == 1u || vision_lane_unclass_ || !have_vis_spec);
+            /* For Amap CID vision (no native iAP2 lanes), always prefer our crisp anti-aliased
+             * real Amap cutout whenever available so arrows & variable lanes are 100% accurate
+             * (even if a legacy map.state.conf still has hud_lanes_style=0). */
+            const bool use_raw = !have_native && have_vis_raw;
             if (have_native) {
                 render_hud_lanes(maneuver_, &hud_speed_arrow_, &lw, &lh, base_.hud_card_plate, base_.hud_arrow_col);
             } else if (use_raw) {

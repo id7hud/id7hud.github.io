@@ -316,6 +316,11 @@ public:
             while (::read(fd_, b, sizeof(b)) > 0) {}
         }
     }
+    void drain() {
+        if (fd_ < 0) return;
+        char b[512];
+        while (::read(fd_, b, sizeof(b)) > 0) {}
+    }
 private:
     int fd_ = -1, wd_ = -1;
 };
@@ -351,6 +356,7 @@ int main(int argc, char **argv) {
                 detector.reset();
                 lastFp = 0;
                 publishOff(shmDir);
+                watcher.drain();
             }
             watcher.waitMs(2500);
             continue;
@@ -394,8 +400,17 @@ int main(int argc, char **argv) {
                       (unsigned long long)grabs, (unsigned long long)hits);
         writeAtomic(shmDir + "/diag.txt", diag, std::strlen(diag));
 
+        /* Sleep cleanly without being woken up by our own diag.txt/lane.spec writes!
+         * Check control.json every 120ms so pause/Settings-open stops immediately. */
         const int64_t waitMs = res.active ? (sameFrame ? kGrabStaticMs : kGrabChangingMs) : kGrabNoCardMs;
-        watcher.waitMs((int)waitMs);
+        const int64_t wakeAt = nowMs() + waitMs;
+        while (!gStop && nowMs() < wakeAt) {
+            const int64_t rem = wakeAt - nowMs();
+            const int chunk = (int)std::min<int64_t>(rem, 120);
+            if (chunk > 0) ::poll(nullptr, 0, chunk);
+            if (!readControlActive(shmDir)) break;
+        }
+        watcher.drain();
     }
 
     publishOff(shmDir);

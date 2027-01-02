@@ -1019,7 +1019,7 @@ class StudioUi {
         // Brand header + live connection badge
         txt(this._tr('iDrive-Apps HUD Mod', '基于iDrive-Apps开源版修改'), 18, 16, 20, C.ink, { font: 'bold' });
         txt('小白学摄影：370276346', 18, 43, 15, C.aqua, { font: 'label' });
-        txt('版本 v0.12.54 · woc 0.22.43', 18, 64, 14, C.muted, { font: 'label' });
+        txt('版本 v0.12.55 · woc 0.22.44', 18, 64, 14, C.muted, { font: 'label' });
 
         const linked = this._control.connectedRender();
         const badgeCol = linked ? C.green : (this._control.render.link === 'down' ? C.amber : C.red);
