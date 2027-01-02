@@ -51,6 +51,7 @@ public:
 
 private:
     int missStreak_ = 0;
+    int confirmStreak_ = 0;
     DetectionResult lastGood_;
 };
 

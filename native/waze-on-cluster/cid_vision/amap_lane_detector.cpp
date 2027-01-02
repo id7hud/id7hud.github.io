@@ -569,10 +569,48 @@ StripCandidate findLaneStripInRoi(const uint8_t *frame, uint32_t fw, uint32_t fh
     return best;
 }
 
-/* Build anti-aliased RGBA cutout from the winning lane strip for direct HUD overlay.
- * For Daytime Light / White cards (darkOnLight == true), automatically inverts dark arrows
- * to crisp bright white (active) / clear silver-gray (inactive) so they glow vividly on
- * BMW's additive windshield HUD! */
+/* Strict BMW iDrive 7 12.3" CarPlay left-dock verifier:
+ * Every CarPlay screen (Fullscreen OR Split-Screen, Day OR Night) displays the
+ * CarPlay left dock (x = 1%..6% of width) with colorful rounded app icons in
+ * y = 24%..80% (Maps/Music/Phone/etc.). BMW native iDrive menus, MGU Store,
+ * and our dark-navy Studio Settings UI have NO colorful CarPlay app icons in
+ * that column -> immediately rejected so Settings UI can NEVER flash on HUD! */
+bool hasCarPlayLeftDock(const uint8_t *frame, uint32_t fw, uint32_t fh, PixelFormat fmt) {
+    const uint32_t x0 = (fw * 12) / 1000;  /* ~23 px on 1920 */
+    const uint32_t x1 = (fw * 56) / 1000;  /* ~107 px on 1920 */
+    const uint32_t y0 = (fh * 24) / 100;   /* ~172 px on 720 */
+    const uint32_t y1 = (fh * 82) / 100;   /* ~590 px on 720 */
+    if (x1 <= x0 + 8 || y1 <= y0 + 40) return true;
+
+    int satHits = 0;
+    int activeBands = 0;
+    const uint32_t bandH = (y1 - y0) / 4;
+    for (int b = 0; b < 4; b++) {
+        const uint32_t by0 = y0 + (uint32_t)b * bandH;
+        const uint32_t by1 = std::min(y1, by0 + bandH);
+        int bandSat = 0;
+        for (uint32_t y = by0; y < by1; y += 6) {
+            for (uint32_t x = x0; x < x1; x += 6) {
+                const Rgb p = readPx(frame, fw, x, y, fmt);
+                const int hi = std::max(p.r, std::max(p.g, p.b));
+                const int lo = std::min(p.r, std::min(p.g, p.b));
+                const int sat = hi - lo;
+                if (sat >= 42 && hi >= 85) {
+                    bandSat++;
+                    satHits++;
+                }
+            }
+        }
+        if (bandSat >= 6) activeBands++;
+    }
+    /* At least 1 colorful app icon (>= 14 saturated samples) OR >= 2 bands with color */
+    return satHits >= 14 || activeBands >= 2;
+}
+
+/* Build anti-aliased achromatic RGBA cutout from the winning lane strip for direct HUD overlay.
+ * Outputs PURE neutral white/silver (R = G = B = v) for BOTH dark/frosted cards and daytime
+ * white cards, completely eliminating purple/blue/yellow frosted-glass color cast and any
+ * BGRA/RGBA channel tint while preserving sharp recommended-white vs non-recommended-gray contrast! */
 LaneCutout extractCutout(const uint8_t *frame, uint32_t fw, uint32_t fh,
                          PixelFormat fmt, const StripCandidate &cand) {
     LaneCutout out;
@@ -598,7 +636,7 @@ LaneCutout extractCutout(const uint8_t *frame, uint32_t fw, uint32_t fh,
         colBg[x] = lumaOf(colBgRgb[x]);
     }
 
-    int maxDl = 40;
+    int maxDl = 48;
     for (uint32_t y = 0; y < h; y++) {
         for (uint32_t x = 0; x < w; x++) {
             const int lum = lumaOf(readPx(frame, fw, cand.bx0 + x, cand.by0 + y, fmt));
@@ -616,25 +654,26 @@ LaneCutout extractCutout(const uint8_t *frame, uint32_t fw, uint32_t fh,
             const int strength = std::max(dl, (cd * 185) >> 8);
             int a = 0;
             if (strength > 18) {
-                a = std::min(255, ((strength - 18) * 255) / 30);
+                a = std::min(255, ((strength - 18) * 255) / 28);
             }
             const size_t o = ((size_t)y * w + x) * 4;
             if (a > 0) {
-                if (cand.bg.darkOnLight) {
-                    /* Invert dark arrows on daytime white/light-frosted card into crisp HUD white/silver */
-                    const float norm = std::min(1.0f, (float)std::max(0, dl) / (float)std::max(48, maxDl));
-                    const uint8_t v = clampU8((int)(130.0f + norm * 125.0f));
-                    out.rgba[o + 0] = v;
-                    out.rgba[o + 1] = clampU8((int)v + 2);
-                    out.rgba[o + 2] = clampU8((int)v + 4);
-                    out.rgba[o + 3] = (uint8_t)a;
+                /* Map relative contrast smoothly to pure achromatic white (recommended) vs
+                 * clean neutral silver-gray (non-recommended): ZERO yellow/purple color cast! */
+                const float norm = std::min(1.0f, (float)std::max(0, dl) / (float)maxDl);
+                uint8_t v;
+                int outA = a;
+                if (norm >= 0.72f) {
+                    v = 255;
                 } else {
-                    const int boost = (lum < 175) ? 46 : 16;
-                    out.rgba[o + 0] = clampU8((int)p.r + boost);
-                    out.rgba[o + 1] = clampU8((int)p.g + boost);
-                    out.rgba[o + 2] = clampU8((int)p.b + boost);
-                    out.rgba[o + 3] = (uint8_t)a;
+                    const float t = norm / 0.72f;
+                    v = clampU8((int)(136.0f + t * 72.0f)); /* 136..208 neutral silver-gray */
+                    outA = (a * 215) >> 8;
                 }
+                out.rgba[o + 0] = v;
+                out.rgba[o + 1] = v;
+                out.rgba[o + 2] = v;
+                out.rgba[o + 3] = (uint8_t)outA;
             }
         }
     }
@@ -646,6 +685,7 @@ LaneCutout extractCutout(const uint8_t *frame, uint32_t fw, uint32_t fh,
 
 void AmapLaneDetector::reset() {
     missStreak_ = 0;
+    confirmStreak_ = 0;
     lastGood_ = DetectionResult{};
 }
 
@@ -654,12 +694,22 @@ DetectionResult AmapLaneDetector::detect(const uint8_t *frame, uint32_t fw, uint
     DetectionResult res;
     if (!frame || fw < 320 || fh < 180) return res;
 
-    /* Strict lane-strip ROIs (skip turn-card headline text rows above!)
-     * - split_right: bottom lane sub-bar of CarPlay Split-Screen top-right card (y=37%..56%)
-     * - full_left:   bottom lane strip of CarPlay Full-Screen top-left turn card (y=26%..45%) */
+    /* Reject non-CarPlay screens immediately (BMW Settings UI, MGU Store, home menu, RVC) */
+    if (!hasCarPlayLeftDock(frame, fw, fh, fmt)) {
+        missStreak_ = 0;
+        confirmStreak_ = 0;
+        lastGood_ = DetectionResult{};
+        res.zoneName = "none";
+        res.diag = "not_carplay";
+        return res;
+    }
+
+    /* Strict lane-strip ROIs (skip turn-card headline text rows above, cover both 1-line & 2-line cards!)
+     * - split_right: bottom lane sub-bar of CarPlay Split-Screen top-right card (y=33%..56%)
+     * - full_left:   bottom lane strip of CarPlay Full-Screen top-left turn card (y=24%..50%) */
     static const Roi kRois[2] = {
-        {"split_right", 0.46f, 0.37f, 0.96f, 0.56f, true},
-        {"full_left",   0.05f, 0.26f, 0.54f, 0.50f, true},
+        {"split_right", 0.46f, 0.33f, 0.96f, 0.56f, true},
+        {"full_left",   0.05f, 0.24f, 0.54f, 0.50f, true},
     };
 
     StripCandidate winner;
@@ -673,12 +723,21 @@ DetectionResult AmapLaneDetector::detect(const uint8_t *frame, uint32_t fw, uint
     }
 
     if (!winner.ok) {
+        confirmStreak_ = 0;
         if (lastGood_.active && ++missStreak_ <= 3) {
             return lastGood_;
         }
         lastGood_ = DetectionResult{};
         res.zoneName = "none";
         res.diag = "no_lane_strip";
+        return res;
+    }
+
+    /* Require 2 consecutive hits when transitioning inactive -> active to eliminate
+     * any 1-frame transient animation flash when switching CID screens. */
+    if (!lastGood_.active && ++confirmStreak_ < 2) {
+        res.zoneName = "none";
+        res.diag = "confirming_lane_strip";
         return res;
     }
 

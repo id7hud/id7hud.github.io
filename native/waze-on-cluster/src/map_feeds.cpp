@@ -595,15 +595,25 @@ void MapFeeds::send_hud_card()
             if (have_native) {
                 render_hud_lanes(maneuver_, &hud_speed_arrow_, &lw, &lh, base_.hud_card_plate, base_.hud_arrow_col);
             } else if (use_raw) {
+                /* Scale Amap raw cutout to glyph height 38 px centered inside the 52 px
+                 * HUD lane canvas (7 px top/bottom pad), matching vector lane arrows and
+                 * stock speed/ETA visual height 1:1 at 100% scale! */
                 lh = kHudLanesH;
-                unsigned tw = (unsigned)std::lround((double)vision_lane_rw_ * (double)lh / (double)vision_lane_rh_);
+                const unsigned draw_h = 38;
+                const unsigned y_pad = (lh - draw_h) / 2;
+                unsigned tw = (unsigned)std::lround((double)vision_lane_rw_ * (double)draw_h / (double)vision_lane_rh_);
                 if (tw < 44) tw = 44;
                 if (tw > 320) tw = 320;
                 tw &= ~1u;
                 lw = tw;
                 hud_speed_arrow_.assign((size_t)lw * lh * 4, 0);
-                for (unsigned dy = 0; dy < lh; dy++) {
-                    const float sy = ((float)dy + 0.5f) * (float)vision_lane_rh_ / (float)lh - 0.5f;
+                static const uint8_t kPal[6][3] = {
+                    {255, 255, 255}, {92, 225, 255}, {56, 242, 140},
+                    {255, 179, 44},  {255, 232, 74}, {255, 90, 82},
+                };
+                const uint8_t *pal = kPal[base_.hud_arrow_col < 6 ? base_.hud_arrow_col : 0];
+                for (unsigned dy = 0; dy < draw_h; dy++) {
+                    const float sy = ((float)dy + 0.5f) * (float)vision_lane_rh_ / (float)draw_h - 0.5f;
                     const int y0 = std::max(0, std::min((int)vision_lane_rh_ - 1, (int)std::floor(sy)));
                     const int y1 = std::min((int)vision_lane_rh_ - 1, y0 + 1);
                     const float fy = std::max(0.0f, std::min(1.0f, sy - (float)y0));
@@ -622,20 +632,27 @@ void MapFeeds::send_hud_card()
                             const float bot = p01[k] * (1.0f - fx) + p11[k] * fx;
                             ch[k] = top * (1.0f - fy) + bot * fy;
                         }
-                        uint8_t *dst = &hud_speed_arrow_[((size_t)dy * lw + (size_t)dx) * 4];
-                        if (ch[3] < 22.0f) {
+                        uint8_t *dst = &hud_speed_arrow_[((size_t)(dy + y_pad) * lw + (size_t)dx) * 4];
+                        if (ch[3] < 24.0f) {
                             dst[0] = dst[1] = dst[2] = dst[3] = 0;
                         } else {
-                            /* Boost dim non-recommended gray arrows and "可变车道"
-                             * glyphs so they stay clearly legible on BMW's additive
-                             * windshield HUD without washing out bright white arrows. */
+                            /* Pure neutral achromatic luminance (zero yellow/purple cast!),
+                             * tinted with user's chosen hud_arrow_col on recommended bright pixels. */
                             const float lum = 0.299f * ch[0] + 0.587f * ch[1] + 0.114f * ch[2];
-                            const float gain = (lum < 185.0f) ? 1.32f : 1.12f;
-                            const float a_boost = (ch[3] < 190.0f) ? std::min(235.0f, ch[3] * 1.45f) : std::min(255.0f, ch[3] * 1.12f);
-                            dst[0] = (uint8_t)std::min(255.0f, ch[0] * gain);
-                            dst[1] = (uint8_t)std::min(255.0f, ch[1] * gain);
-                            dst[2] = (uint8_t)std::min(255.0f, ch[2] * gain);
-                            dst[3] = (uint8_t)a_boost;
+                            const bool is_active = (lum >= 218.0f);
+                            const float a_out = is_active ? std::min(255.0f, ch[3] * 1.12f)
+                                                          : std::min(215.0f, ch[3] * 1.15f);
+                            if (is_active) {
+                                dst[0] = pal[0];
+                                dst[1] = pal[1];
+                                dst[2] = pal[2];
+                            } else {
+                                const uint8_t g = (uint8_t)std::min(210.0f, std::max(140.0f, lum * 1.05f));
+                                dst[0] = g;
+                                dst[1] = g;
+                                dst[2] = g;
+                            }
+                            dst[3] = (uint8_t)a_out;
                         }
                     }
                 }

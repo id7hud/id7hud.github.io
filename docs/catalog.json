@@ -39,7 +39,7 @@
       "artifact": {
         "name": "mgu-inputgate@1.3.1.tgz",
         "size": 9328,
-        "sha256": "029f27c240db5f9b8c9e96f80ac444e039bf423d81181076057dc0ca270497f9",
+        "sha256": "8eeba2e5a30c4fe64e75f81ffc1399a1e314e9dd7c801c1d37079b34811d784f",
         "url": "https://id7hud.github.io/mgu-inputgate@1.3.1.tgz"
       },
       "requires": {
@@ -62,13 +62,13 @@
       "kind": "tool",
       "title": "ID7 HUD Maps Service",
       "description": "Background cluster & HUD map renderer for BMW iDrive 7/8 with day/night true-black background removal, 4-edge feathering, 5AU avoidance, on-demand Amap CID lane vision, and 10-30 fps HUD cap.",
-      "version": "0.22.46",
-      "highest": "0.22.46",
+      "version": "0.22.47",
+      "highest": "0.22.47",
       "artifact": {
-        "name": "waze-on-cluster@0.22.46.tgz",
-        "size": 4486812,
-        "sha256": "d964fa5703bc67bbb1b384035994f283de0eedf0ba7c3160b7f2cfbade8557ae",
-        "url": "https://id7hud.github.io/waze-on-cluster@0.22.46.tgz"
+        "name": "waze-on-cluster@0.22.47.tgz",
+        "size": 4488276,
+        "sha256": "4ff5f659a04297b3731df64c3fb1a89c0fcd3e4082aafbe28cc055d29aa6ea70",
+        "url": "https://id7hud.github.io/waze-on-cluster@0.22.47.tgz"
       },
       "requires": {
         "mgu-deploy": "0.8.35",
@@ -91,18 +91,18 @@
       "kind": "app",
       "title": "ID7 HUD Maps",
       "description": "BMW iDrive 7/8 cluster & HUD navigation projection control panel with day/night true-black background removal, 4-edge feathering, independent HUD guidance bar, and vector lane arrows.",
-      "version": "0.12.57",
-      "highest": "0.12.57",
+      "version": "0.12.58",
+      "highest": "0.12.58",
       "artifact": {
-        "name": "robertn_waze_cluster@0.12.57.tgz",
+        "name": "robertn_waze_cluster@0.12.58.tgz",
         "size": 3089897,
-        "sha256": "be892fe991834edbd919900a5b0c01640ebb9e19fcf00d1451dd1db9d00bf144",
-        "url": "https://id7hud.github.io/robertn_waze_cluster@0.12.57.tgz"
+        "sha256": "cb54b6c21ec713872a0a04aa2d9b01150ca0cbff7637d00d880ea51a665c45a8",
+        "url": "https://id7hud.github.io/robertn_waze_cluster@0.12.58.tgz"
       },
       "icon": "robertn_waze_cluster.png",
       "iconSha256": "d12bfc8fdbf591b938ba602c802f2829673345fca665e03cb629cd22daf9d087",
       "requires": {
-        "waze-on-cluster": "0.22.46",
+        "waze-on-cluster": "0.22.47",
         "mgu-inputgate": "1.3.1"
       },
       "mguHmi": [

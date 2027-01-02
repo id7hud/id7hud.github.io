@@ -1062,6 +1062,16 @@ int serve(Config cfg)
         feed.set_nav_guiding(guiding_now, now);
         const bool studio_open = (control.owner_fd() >= 0);
         const bool preview_on = feed.hud_preview_on();
+        static bool prev_studio_open = false;
+        static int64_t studio_closed_until_ms = 0;
+        if (studio_open && !prev_studio_open) {
+            /* Instantly clear any active CID vision lanes when entering Settings UI */
+            feed.set_vision_lanes("", nullptr, 0, 0, false);
+        } else if (!studio_open && prev_studio_open) {
+            /* Give BMW HMI 1.5s to finish animating from Settings back to CarPlay */
+            studio_closed_until_ms = now + 1500;
+        }
+        prev_studio_open = studio_open;
         if (!guiding_now || (!id8 && alt_state != AltScreen::Connected)) {
             if (nav_stopped_ms < 0)
                 nav_stopped_ms = now;
@@ -1079,15 +1089,16 @@ int serve(Config cfg)
         }
         /* Strict CID vision gate: ONLY capture while CarPlay (Amap) is actively navigating
          * (never idle, never BMW native nav, never while Studio Settings UI / HUD preview is open,
-         * and only when approaching an intersection where Amap shows a lane strip). */
+         * and when within 1500m of an intersection where Amap shows lane guidance). */
         const int vision_dist_m = maneuver_distance_m(feed.maneuver());
-        const int vision_trig_m = feed.hud_trigger_m() + 200;
-        const int vision_max_m = vision_trig_m > 800 ? vision_trig_m : 800;
+        const int vision_trig_m = feed.hud_trigger_m() + 400;
+        const int vision_max_m = vision_trig_m > 1500 ? vision_trig_m : 1500;
         const bool near_junction = (vision_dist_m >= 0 && vision_dist_m <= vision_max_m);
         const bool carplay_guiding = guided && guidance.guiding() == 1 &&
                                      guidance.provider() == 1 && !guidance.bmw_route();
-        const bool want_vision = !id8 && carplay_guiding && !studio_open && !preview_on && near_junction &&
-                                 !seen_native_lanes && feed.hud_enabled_on() &&
+        const bool studio_grace = (now < studio_closed_until_ms);
+        const bool want_vision = !id8 && carplay_guiding && !studio_open && !studio_grace && !preview_on &&
+                                 near_junction && !seen_native_lanes && feed.hud_enabled_on() &&
                                  feed.hud_show_lanes_on() && feed.maneuver().lanes.empty();
         const std::string turn_key = std::to_string((int)feed.maneuver().kind) + "|" + feed.maneuver().road;
         cid_vision.tick(now, want_vision, turn_key, &feed);
